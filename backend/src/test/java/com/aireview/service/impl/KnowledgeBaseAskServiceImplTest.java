@@ -95,7 +95,7 @@ class KnowledgeBaseAskServiceImplTest {
         when(modelClientProvider.embed(anyList())).thenReturn(List.of(new float[] {0.5f}));
         when(vectorStore.search(any(), any())).thenReturn(List.of(
             new VectorHit(100L, 1L, 3, "片段内容", 0.9f)));
-        when(modelClientProvider.chatWithSystem(anyString(), anyString(),
+        when(modelClientProvider.chatWithMessages(any(), anyList(),
             eq(ModelClientProvider.SCENE_RAG), isNull())).thenReturn("回答内容");
 
         KnowledgeBaseAskResponse response = service.ask(10L, new KnowledgeBaseAskRequest("问题"));
@@ -114,7 +114,7 @@ class KnowledgeBaseAskServiceImplTest {
         when(modelClientProvider.embed(anyList())).thenReturn(List.of(new float[] {0.5f}));
         when(vectorStore.search(any(), any())).thenReturn(List.of(
             new VectorHit(100L, 1L, 3, "片段内容", 0.9f)));
-        when(modelClientProvider.chatWithSystem(anyString(), anyString(),
+        when(modelClientProvider.chatWithMessages(any(), anyList(),
             eq(ModelClientProvider.SCENE_RAG), isNull())).thenReturn("回答内容");
 
         service.ask(10L, new KnowledgeBaseAskRequest("问题"));
@@ -160,7 +160,7 @@ class KnowledgeBaseAskServiceImplTest {
         when(modelClientProvider.embed(anyList())).thenReturn(List.of(new float[] {0.5f}));
         when(vectorStore.search(any(), any())).thenReturn(List.of(
             new VectorHit(100L, 1L, 3, "片段内容", 0.9f)));
-        when(modelClientProvider.chatWithSystem(anyString(), anyString(),
+        when(modelClientProvider.chatWithMessages(any(), anyList(),
             eq(ModelClientProvider.SCENE_RAG), isNull()))
             .thenThrow(new IndexingException("文本模型失败"));
 

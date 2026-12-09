@@ -22,6 +22,7 @@ import com.aireview.entity.Document;
 import com.aireview.entity.Note;
 import com.aireview.index.IndexingException;
 import com.aireview.index.ModelClientProvider;
+import com.aireview.index.QwenTextModelClient.Message;
 import com.aireview.index.ResourceType;
 import com.aireview.index.VectorHit;
 import com.aireview.index.VectorSearchFilter;
@@ -33,11 +34,15 @@ import com.aireview.mapper.NoteMapper;
 import com.aireview.service.ChatService;
 import com.aireview.service.KnowledgeBaseAskService;
 import com.aireview.util.UserContext;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -62,6 +67,12 @@ public class ChatServiceImpl implements ChatService {
     private static final int SNIPPET_MAX = 200;
     /** 首条消息自动生成标题的最大字数，超出截断。 */
     private static final int TITLE_MAX = 40;
+    /** 默认带入的历史轮数（一问一答算一轮）。 */
+    private static final int DEFAULT_CONTEXT_TURNS = 3;
+    /** 单会话最多保留的历史轮数，防止上下文无限膨胀。 */
+    private static final int MAX_CONTEXT_TURNS = 20;
+    /** 会话活跃时间统一用北京时间写入，避免容器 JVM 默认时区不同导致列表排序错乱。 */
+    private static final ZoneId BEIJING_ZONE = ZoneId.of("Asia/Shanghai");
     private static final String SYSTEM_PROMPT =
         "你是知识库问答助手。请仅依据下面给出的资料片段回答用户问题，"
             + "不要编造资料中不存在的信息；如果资料不足以回答，请明确说明“资料中未找到相关信息”。"
@@ -111,9 +122,46 @@ public class ChatServiceImpl implements ChatService {
             query.and(w -> w.like(ChatSession::getTitle, kw)
                 .or(!matched.isEmpty(), i -> i.in(ChatSession::getId, matched)));
         }
-        // 按创建时间倒序：最新新建的会话排在最上面
-        query.orderByDesc(ChatSession::getCreatedAt);
-        return sessionMapper.selectList(query).stream().map(this::toSessionVO).toList();
+        List<ChatSession> sessions = sessionMapper.selectList(query);
+        Map<Long, LocalDateTime> lastMessageAt = lastMessageTimes(sessions);
+        // 按最近活跃时间倒序：刚发过消息的会话排到最上面；同一时刻用 id 兜底，保证顺序稳定
+        return sessions.stream()
+            .sorted(Comparator.comparing((ChatSession session) ->
+                    activityAt(session, lastMessageAt.get(session.getId())))
+                .reversed()
+                .thenComparing(ChatSession::getId, Comparator.reverseOrder()))
+            .map(this::toSessionVO)
+            .toList();
+    }
+
+    /** 批量取每个会话最近一条消息的时间；一次分组查询，避免逐会话查询。 */
+    private Map<Long, LocalDateTime> lastMessageTimes(List<ChatSession> sessions) {
+        if (sessions.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = sessions.stream().map(ChatSession::getId).toList();
+        QueryWrapper<ChatMessage> aggregate = new QueryWrapper<>();
+        aggregate.select("session_id", "MAX(created_at) AS created_at")
+            .in("session_id", ids)
+            .groupBy("session_id");
+        Map<Long, LocalDateTime> latest = new HashMap<>();
+        messageMapper.selectList(aggregate).forEach(message ->
+            latest.put(message.getSessionId(), message.getCreatedAt()));
+        return latest;
+    }
+
+    /** 会话活跃时间：最近消息优先，其次更新/创建时间；全部缺失时排到最后。 */
+    private static LocalDateTime activityAt(ChatSession session, LocalDateTime lastMessageAt) {
+        LocalDateTime activity = lastMessageAt;
+        if (session.getUpdatedAt() != null
+            && (activity == null || session.getUpdatedAt().isAfter(activity))) {
+            activity = session.getUpdatedAt();
+        }
+        if (session.getCreatedAt() != null
+            && (activity == null || session.getCreatedAt().isAfter(activity))) {
+            activity = session.getCreatedAt();
+        }
+        return activity == null ? LocalDateTime.MIN : activity;
     }
 
     @Override
@@ -135,6 +183,9 @@ public class ChatServiceImpl implements ChatService {
                 .filter(session -> !nonEmpty.contains(session.getId()))
                 .findFirst().orElse(null);
             if (empty != null) {
+                // 复用空会话时刷新活跃时间，保证「新建会话」后仍排在列表最前
+                empty.setUpdatedAt(beijingNow());
+                sessionMapper.updateById(empty);
                 return toSessionVO(empty);
             }
         }
@@ -213,14 +264,21 @@ public class ChatServiceImpl implements ChatService {
     private AskResultVO doAskChat(Long sessionId, String question, String modelId) {
         ChatSession session = loadSession(sessionId);
         boolean firstMessage = isFirstMessage(sessionId);
+        // 在插入本轮提问之前读取历史，避免把当前问题重复带入上下文
+        List<Message> history = loadContextHistory(session);
         ChatMessage userMessage = insertMessage(sessionId, ROLE_USER, question, null);
         if (firstMessage) {
             applyFirstMessageMeta(session, userMessage, modelId);
-            sessionMapper.updateById(session);
         }
+        // 每轮提问都刷新活跃时间，让刚聊过的会话排到列表最前
+        session.setUpdatedAt(beijingNow());
+        sessionMapper.updateById(session);
         String answer;
         try {
-            answer = modelClientProvider.chat(question, ModelClientProvider.SCENE_CHAT, modelId);
+            List<Message> messages = new ArrayList<>(history);
+            messages.add(new Message(ROLE_USER, question));
+            answer = modelClientProvider.chatWithMessages(chatSystemPrompt(session), messages,
+                ModelClientProvider.SCENE_CHAT, modelId);
         } catch (IndexingException exception) {
             log.warn("普通聊天模型调用失败: {}", exception.getMessage());
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE,
@@ -233,6 +291,8 @@ public class ChatServiceImpl implements ChatService {
     private AskResultVO doAskRag(Long sessionId, String question, SelectedScope scope, String modelId) {
         ChatSession session = loadSession(sessionId);
         boolean firstMessage = isFirstMessage(sessionId);
+        // 在插入本轮提问之前读取历史，避免把当前问题重复带入上下文
+        List<Message> history = loadContextHistory(session);
         ChatMessage userMessage = insertMessage(sessionId, ROLE_USER, question, null);
         if (firstMessage) {
             applyFirstMessageMeta(session, userMessage, modelId);
@@ -240,7 +300,7 @@ public class ChatServiceImpl implements ChatService {
 
         RagAnswer result;
         try {
-            result = answerRag(scope, question, modelId);
+            result = answerRag(scope, question, modelId, history, session.getContextSummary());
         } catch (BusinessException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -248,8 +308,9 @@ public class ChatServiceImpl implements ChatService {
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE, "检索服务暂时不可用，请稍后重试");
         }
 
-        // 保存本次范围快照（以及首条消息时的标题/时间快照），供回看时还原
+        // 保存本次范围快照（以及首条消息时的标题/时间快照），并刷新活跃时间，供回看时还原与列表排序
         session.setSelectedScope(toJson(scope));
+        session.setUpdatedAt(beijingNow());
         sessionMapper.updateById(session);
 
         String citationsJson = result.citations().isEmpty() ? null : toJson(result.citations());
@@ -258,23 +319,25 @@ public class ChatServiceImpl implements ChatService {
     }
 
     /** 按范围生成回答：knowledgeBaseId 走知识库问答；resourceIds 走指定资料检索。 */
-    private RagAnswer answerRag(SelectedScope scope, String question, String modelId) {
+    private RagAnswer answerRag(SelectedScope scope, String question, String modelId,
+        List<Message> history, String contextSummary) {
         if (scope == null || (scope.knowledgeBaseId() == null
             && (scope.resourceIds() == null || scope.resourceIds().isEmpty()))) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "请选择知识库或资料");
         }
         if (scope.knowledgeBaseId() != null) {
             KnowledgeBaseAskResponse response = knowledgeBaseAskService.ask(scope.knowledgeBaseId(),
-                new com.aireview.dto.KnowledgeBaseAskRequest(question, modelId));
+                new com.aireview.dto.KnowledgeBaseAskRequest(question, modelId, history, contextSummary));
             List<ChatCitation> citations = response.citations() == null ? List.of()
                 : response.citations().stream().map(this::toChatCitation).toList();
             return new RagAnswer(response.answer(), citations);
         }
-        return answerByResources(scope.resourceIds(), question, modelId);
+        return answerByResources(scope.resourceIds(), question, modelId, history, contextSummary);
     }
 
     /** 指定本人资料范围：加载资料 → 嵌入问题 → 向量检索 → 生成回答。 */
-    private RagAnswer answerByResources(List<ScopedResource> resources, String question, String modelId) {
+    private RagAnswer answerByResources(List<ScopedResource> resources, String question, String modelId,
+        List<Message> history, String contextSummary) {
         Long userId = UserContext.require();
         List<Long> noteIds = new ArrayList<>();
         List<Long> documentIds = new ArrayList<>();
@@ -376,9 +439,14 @@ public class ChatServiceImpl implements ChatService {
         }
         String userContent = "以下是资料中的相关内容片段：\n\n" + context
             + "\n用户问题：" + question + "\n\n请依据上述资料回答。";
+        List<Message> messages = new ArrayList<>();
+        if (history != null) messages.addAll(history);
+        messages.add(new Message(ROLE_USER, userContent));
+        String systemPrompt = SYSTEM_PROMPT
+            + (contextSummary == null || contextSummary.isBlank() ? "" : "\n\n之前对话的摘要：" + contextSummary);
         String answer;
         try {
-            answer = modelClientProvider.chatWithSystem(SYSTEM_PROMPT, userContent,
+            answer = modelClientProvider.chatWithMessages(systemPrompt, messages,
                 ModelClientProvider.SCENE_RAG, modelId);
         } catch (IndexingException exception) {
             log.warn("文本模型调用失败: {}", exception.getMessage());
@@ -386,6 +454,73 @@ public class ChatServiceImpl implements ChatService {
                 exception.isConfigurationError() ? exception.getMessage() : "AI 服务暂时不可用，请稍后重试");
         }
         return new RagAnswer(answer, citations);
+    }
+
+    /**
+     * 读取当前会话最近 N 轮历史对话，作为上下文带入模型。
+     * 空配置时给默认轮数；最多取 {@link #MAX_CONTEXT_TURNS} 轮，避免上下文无限膨胀。
+     */
+    private List<Message> loadContextHistory(ChatSession session) {
+        int turns = session.getContextTurns() == null ? DEFAULT_CONTEXT_TURNS : session.getContextTurns();
+        turns = Math.max(0, Math.min(turns, MAX_CONTEXT_TURNS));
+        if (turns == 0) return List.of();
+        List<ChatMessage> all = messageMapper.selectList(Wrappers.<ChatMessage>lambdaQuery()
+            .eq(ChatMessage::getSessionId, session.getId())
+            .orderByDesc(ChatMessage::getId));
+        if (all == null || all.isEmpty()) return List.of();
+        int limit = turns * 2;
+        List<Message> result = new ArrayList<>();
+        for (int i = Math.min(limit, all.size()) - 1; i >= 0; i--) {
+            ChatMessage message = all.get(i);
+            result.add(new Message(message.getRole(), message.getContent()));
+        }
+        return result;
+    }
+
+    /** 普通聊天的系统提示词：带上已压缩的历史摘要（若有）。 */
+    private String chatSystemPrompt(ChatSession session) {
+        String summary = session.getContextSummary();
+        if (summary == null || summary.isBlank()) return null;
+        return "以下是之前对话的摘要，请作为背景参考：\n" + summary
+            + "\n\n请基于上述背景与当前对话作答，使用中文。";
+    }
+
+    @Override
+    @Transactional
+    public ChatSessionVO increaseContext(Long sessionId) {
+        ChatSession session = loadSession(sessionId);
+        int current = session.getContextTurns() == null ? DEFAULT_CONTEXT_TURNS : session.getContextTurns();
+        int next = Math.min(current + 2, MAX_CONTEXT_TURNS);
+        session.setContextTurns(next);
+        sessionMapper.updateById(session);
+        return toSessionVO(session);
+    }
+
+    @Override
+    @Transactional
+    public ChatSessionVO compressContext(Long sessionId, String modelId) {
+        ChatSession session = loadSession(sessionId);
+        List<ChatMessage> all = messageMapper.selectList(Wrappers.<ChatMessage>lambdaQuery()
+            .eq(ChatMessage::getSessionId, sessionId)
+            .orderByAsc(ChatMessage::getId));
+        if (all == null || all.size() < 2) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "对话太短，暂时无法压缩上下文");
+        }
+        List<Message> messages = all.stream()
+            .map(message -> new Message(message.getRole(), message.getContent()))
+            .toList();
+        String summary;
+        try {
+            summary = modelClientProvider.compressContext(messages, modelId);
+        } catch (IndexingException exception) {
+            log.warn("上下文压缩失败: {}", exception.getMessage());
+            throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE, "AI 服务暂时不可用，请稍后重试");
+        }
+        // 压缩后只保留最近 1 轮原文，更早内容由摘要承载
+        session.setContextSummary(summary == null ? "" : summary.trim());
+        session.setContextTurns(1);
+        sessionMapper.updateById(session);
+        return toSessionVO(session);
     }
 
     /** 会话尚无消息时视为首条提问；以消息数为准，兼容历史数据（firstMessageAt 可能为空）。 */
@@ -401,9 +536,13 @@ public class ChatServiceImpl implements ChatService {
     private void applyFirstMessageMeta(ChatSession session, ChatMessage firstUserMessage, String modelId) {
         session.setTitle(generateTitle(firstUserMessage.getContent(), modelId));
         session.setFirstMessageAt(firstUserMessage.getCreatedAt());
-        // 置空时间戳，让数据库的 ON UPDATE CURRENT_TIMESTAMP 生效而不是写回旧值
+        // 只置空创建时间，避免 updateById 把旧值写回；活跃时间由调用方显式刷新
         session.setCreatedAt(null);
-        session.setUpdatedAt(null);
+    }
+
+    /** 会话活跃时间：用北京时间计算，写入后列表按最近消息排序。 */
+    private static LocalDateTime beijingNow() {
+        return LocalDateTime.now(BEIJING_ZONE);
     }
 
     /** 生成首条提问的标题：模型摘要失败或输出异常时回退到原文截断，保证提问不受影响。 */
@@ -466,7 +605,8 @@ public class ChatServiceImpl implements ChatService {
 
     private ChatSessionVO toSessionVO(ChatSession session) {
         return new ChatSessionVO(session.getId(), session.getMode(), session.getTitle(),
-            session.getCreatedAt(), session.getUpdatedAt(), session.getFirstMessageAt());
+            session.getCreatedAt(), session.getUpdatedAt(), session.getFirstMessageAt(),
+            session.getContextTurns(), session.getContextSummary());
     }
 
     private ChatMessageVO toMessageVO(ChatMessage message) {

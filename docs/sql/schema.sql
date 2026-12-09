@@ -307,6 +307,8 @@ CREATE TABLE IF NOT EXISTS `chat_session` (
   `title`           VARCHAR(255) NOT NULL DEFAULT '' COMMENT '会话标题',
   `selected_scope`  TEXT         DEFAULT NULL COMMENT 'RAG 范围快照（JSON），仅 rag 模式使用',
   `first_message_at` DATETIME    DEFAULT NULL COMMENT '首条用户消息的发送时间；为空表示尚未提问',
+  `context_turns`   INT          NOT NULL DEFAULT 3 COMMENT '提问时带入的最近对话轮数',
+  `context_summary` TEXT         DEFAULT NULL COMMENT '压缩后的历史对话摘要',
   `created_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),

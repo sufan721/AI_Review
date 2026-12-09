@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { chatApi } from '../../api/chat'
 import type { ChatModelOption } from '../../types/chat'
 
@@ -30,11 +30,6 @@ function onInput(event: Event): void {
   emit('update:question', (event.target as HTMLTextAreaElement).value)
 }
 
-function onModelChange(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value
-  emit('update:modelId', value === '' ? null : value)
-}
-
 function send(): void {
   const text = props.question.trim()
   if (props.disabled || text === '') return
@@ -46,6 +41,71 @@ function onKeydown(event: KeyboardEvent): void {
   event.preventDefault()
   send()
 }
+
+// ---- chat 模型下拉：自定义面板，避免浏览器原生列表与页面风格不一致 ----
+const modelOpen = ref(false)
+const modelWrap = ref<HTMLElement | null>(null)
+const activeIndex = ref(-1)
+
+const selectedModel = computed(() =>
+  props.models.find((model) => model.id === props.modelId) ?? null)
+
+/** 清单来自远端 API；页面加载时会自动选中首项，这里如实显示当前选择。 */
+const currentModelName = computed(() =>
+  selectedModel.value?.name ?? props.models[0]?.name ?? '默认模型')
+
+function toggleModelPanel(): void {
+  if (props.disabled || props.modelsLoading) return
+  modelOpen.value = !modelOpen.value
+  activeIndex.value = modelOpen.value ? Math.max(0, props.models.findIndex((m) => m.id === props.modelId)) : -1
+}
+
+function closeModelPanel(): void {
+  modelOpen.value = false
+  activeIndex.value = -1
+}
+
+function selectModel(model: ChatModelOption): void {
+  emit('update:modelId', model.id)
+  closeModelPanel()
+}
+
+function onModelKeydown(event: KeyboardEvent): void {
+  if (!modelOpen.value) {
+    if (event.key === 'ArrowDown' || event.key === 'Enter') {
+      event.preventDefault()
+      toggleModelPanel()
+    }
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeModelPanel()
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const total = props.models.length
+    if (total === 0) return
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    activeIndex.value = (activeIndex.value + step + total) % total
+    return
+  }
+  if (event.key === 'Enter' && activeIndex.value >= 0) {
+    event.preventDefault()
+    const model = props.models[activeIndex.value]
+    if (model !== undefined) selectModel(model)
+  }
+}
+
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (!modelOpen.value) return
+  const target = event.target as Node | null
+  if (target !== null && modelWrap.value?.contains(target) === true) return
+  closeModelPanel()
+}
+
+onMounted(() => document.addEventListener('mousedown', onDocumentPointerDown))
 
 // 语音输入：浏览器录音 -> 上传后端转写 -> 回填输入框
 const recording = ref(false)
@@ -162,6 +222,7 @@ function toggleRecording(): void {
 }
 
 onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocumentPointerDown)
   stopTicker()
   if (recorder && recorder.state !== 'inactive') {
     recorder.onstop = null
@@ -187,48 +248,84 @@ onBeforeUnmount(() => {
 
       <div class="composer__bar">
         <div class="composer__tools">
-          <!-- 模型选择：轻量 chip -->
-          <label class="composer__model" :title="disabled || modelsLoading ? '' : '切换文本模型'">
-            <select
-              class="composer__select"
-              :value="modelId ?? ''"
+          <!-- chat 模型选择：清单来自远端 API 的 /models，选中项决定提问使用的模型 -->
+          <div ref="modelWrap" class="composer__model" @keydown="onModelKeydown">
+            <button
+              class="composer__model-btn"
+              type="button"
               :disabled="disabled || modelsLoading"
-              @change="onModelChange"
+              :aria-expanded="modelOpen"
+              aria-haspopup="listbox"
+              :title="`当前 chat 模型（来自远端 API）：${currentModelName}`"
+              @click="toggleModelPanel"
             >
-              <option value="">默认模型</option>
-              <option v-for="model in models" :key="model.id" :value="model.id">
-                {{ model.name }}
-              </option>
-            </select>
-            <svg class="composer__chevron" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </label>
+              <span class="composer__model-name">{{ currentModelName }}</span>
+              <svg
+                class="composer__chevron"
+                :class="{ 'is-open': modelOpen }"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
 
-          <!-- 刷新模型：圆形箭头 -->
-          <button
-            class="composer__icon"
-            type="button"
-            :disabled="disabled || modelsLoading"
-            title="重新加载可选模型列表"
-            @click="emit('refreshModels')"
-          >
-            <svg class="composer__refresh" :class="{ 'composer__spin': modelsLoading }"
-              viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-6.22-8.56" fill="none" stroke="currentColor"
-                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M21 3v6h-6" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
+            <div v-if="modelOpen" class="composer__menu" role="listbox" aria-label="chat 模型">
+              <button
+                v-for="(model, index) in models"
+                :key="model.id"
+                class="composer__option"
+                :class="{
+                  'is-selected': model.id === (modelId ?? models[0]?.id),
+                  'is-active': index === activeIndex,
+                }"
+                type="button"
+                role="option"
+                :aria-selected="model.id === (modelId ?? models[0]?.id)"
+                @click="selectModel(model)"
+              >
+                <span class="composer__option-name">{{ model.name }}</span>
+                <svg
+                  v-if="model.id === (modelId ?? models[0]?.id)"
+                  class="composer__check"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <p v-if="models.length === 0" class="composer__menu-empty">
+                未从远端 API 获取到可用模型，请检查「设置 · 模型配置」里的 Base URL / API Key，或点下方刷新重试。
+              </p>
+              <div class="composer__menu-foot">
+                <button
+                  class="composer__menu-refresh"
+                  type="button"
+                  title="重新向远端 API 请求模型列表"
+                  :disabled="modelsLoading"
+                  @click.stop="emit('refreshModels')"
+                >
+                  <svg class="composer__refresh" :class="{ 'composer__spin': modelsLoading }"
+                    viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-6.22-8.56" fill="none" stroke="currentColor"
+                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M21 3v6h-6" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  {{ modelsLoading ? '刷新中…' : '刷新模型' }}
+                </button>
+              </div>
+            </div>
+          </div>
 
           <!-- 增强提示词：闪光 -->
           <button
             class="composer__icon"
             type="button"
             :disabled="disabled || enhancing || question.trim() === ''"
-            title="用当前模型把输入改写为更清晰的提示词"
+            title="用当前 chat 模型把输入改写为更清晰的提示词"
             @click="emit('enhance')"
           >
             <svg class="composer__sparkle" :class="{ 'composer__spin': enhancing }"
@@ -314,7 +411,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   resize: vertical;
   min-height: 88px;
-  /* 右侧留出按钮组宽度，避免文字被遮挡 */
+  /* 右侧留出模型下拉、功能图标与发送按钮组宽度，避免文字被遮挡 */
   padding: var(--space-3) 300px var(--space-3) var(--space-4);
   border: 0;
   border-radius: var(--radius-lg);
@@ -346,42 +443,143 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* 模型 chip */
+/* chat 模型下拉 */
 .composer__model {
   position: relative;
+  min-width: 0;
+}
+.composer__model-btn {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  max-width: 180px;
   height: 30px;
-  padding: 0 26px 0 10px;
+  padding: 0 8px 0 12px;
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--bg-soft);
   color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease);
-}
-.composer__model:hover {
-  background: var(--bg-hover);
-}
-.composer__select {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
   font-family: inherit;
   font-size: 12px;
-  outline: none;
   cursor: pointer;
-  max-width: 150px;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
-.composer__select:disabled {
+.composer__model-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.composer__model-btn:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
+.composer__model-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+.composer__model-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .composer__chevron {
-  position: absolute;
-  right: 8px;
+  flex: none;
   width: 14px;
   height: 14px;
-  pointer-events: none;
   color: var(--fg-subtle);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.composer__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* 下拉面板：与卡片同一套圆角/描边/阴影 */
+.composer__menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: 240px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+.composer__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.composer__option:hover,
+.composer__option.is-active {
+  background: var(--bg-hover);
+}
+.composer__option.is-selected {
+  color: var(--accent);
+}
+.composer__option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer__check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.composer__menu-empty {
+  margin: 0;
+  padding: 10px;
+  color: var(--fg-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.composer__menu-foot {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.composer__menu-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.composer__menu-refresh:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--fg);
+}
+.composer__menu-refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.composer__menu-refresh svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }
 
 /* 圆形图标按钮 */
@@ -478,7 +676,24 @@ onBeforeUnmount(() => {
   to { transform: rotate(360deg); }
 }
 
-/* 语音/错误提示条 */
+/* 宽度不足时把按钮组收到底部，避免模型下拉挤压输入文字。 */
+@media (max-width: 1100px) {
+  .composer__bar {
+    top: auto;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    transform: none;
+  }
+  .composer__tools {
+    max-width: calc(100% - 48px);
+  }
+  .composer__input {
+    min-height: 112px;
+    padding: var(--space-3) var(--space-4) 48px;
+  }
+}
+
+/* 语音错误提示条 */
 .composer__hint {
   margin: 0;
   padding: var(--space-2) var(--space-3);

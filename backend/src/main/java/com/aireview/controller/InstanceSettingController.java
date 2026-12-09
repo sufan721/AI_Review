@@ -1,13 +1,16 @@
 package com.aireview.controller;
 
+import com.aireview.common.BusinessException;
 import com.aireview.common.Result;
+import com.aireview.common.ResultCode;
 import com.aireview.dto.AccessSetting;
 import com.aireview.dto.GeneralSetting;
 import com.aireview.dto.InstanceSettingVO;
 import com.aireview.dto.ModelConfig;
 import com.aireview.dto.ModelTestVO;
 import com.aireview.dto.PersistenceSetting;
-import com.aireview.dto.TextModel;
+import com.aireview.dto.SttModel;
+import com.aireview.dto.TtsModel;
 import com.aireview.index.IndexingException;
 import com.aireview.index.ModelClientProvider;
 import com.aireview.security.RequireRole;
@@ -15,6 +18,8 @@ import com.aireview.service.InstanceSettingService;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Locale;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -145,21 +150,54 @@ public class InstanceSettingController {
         }
     }
 
-    // ---- 可选文本模型列表（问答页模型切换用） ----
+    // ---- 语音模型（TTS / STT） ----
 
-    /** 读取完整可选文本模型列表（含 apiKey）；仅管理员。 */
-    @GetMapping("/text-models")
+    /** 读取完整可选 TTS 模型列表（含 apiKey）；仅管理员。 */
+    @GetMapping("/tts-models")
     @RequireRole("ROLE_ADMIN")
-    public Result<List<TextModel>> textModels() {
-        return Result.ok(instanceSettingService.getTextModels());
+    public Result<List<TtsModel>> ttsModels() {
+        return Result.ok(instanceSettingService.getTtsModels());
     }
 
-    /** 保存完整可选文本模型列表；仅管理员。 */
-    @PutMapping("/text-models")
+    /** 保存完整可选 TTS 模型列表；仅管理员。 */
+    @PutMapping("/tts-models")
     @RequireRole("ROLE_ADMIN")
-    public Result<List<TextModel>> updateTextModels(@RequestBody List<TextModel> models) {
-        return Result.ok(instanceSettingService.upsertTextModels(models));
+    public Result<List<TtsModel>> updateTtsModels(@RequestBody List<TtsModel> models) {
+        return Result.ok(instanceSettingService.upsertTtsModels(models));
     }
+
+    /** 读取完整可选 STT 模型列表（含 apiKey）；仅管理员。 */
+    @GetMapping("/stt-models")
+    @RequireRole("ROLE_ADMIN")
+    public Result<List<SttModel>> sttModels() {
+        return Result.ok(instanceSettingService.getSttModels());
+    }
+
+    /** 保存完整可选 STT 模型列表；仅管理员。 */
+    @PutMapping("/stt-models")
+    @RequireRole("ROLE_ADMIN")
+    public Result<List<SttModel>> updateSttModels(@RequestBody List<SttModel> models) {
+        return Result.ok(instanceSettingService.upsertSttModels(models));
+    }
+
+    /**
+     * TTS 试听：按提交的配置合成一句固定文本，直接返回 MP3。
+     * 允许测试尚未保存的配置，避免「先保存错配置再试听」。
+     */
+    @PostMapping(value = "/tts/test", produces = "audio/mpeg")
+    @RequireRole("ROLE_ADMIN")
+    public ResponseEntity<byte[]> testTts(@RequestBody TtsModel model) {
+        try {
+            byte[] audio = modelClientProvider.synthesizeSpeech(model, TTS_TEST_TEXT);
+            return ResponseEntity.ok()
+                .contentType(MediaType.valueOf("audio/mpeg"))
+                .body(audio);
+        } catch (IndexingException exception) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, exception.getMessage());
+        }
+    }
+
+    private static final String TTS_TEST_TEXT = "你好，这是一条语音合成测试。";
 
     /** 简单请求体。 */
     public record InstanceSettingRequest(String value, String description) {

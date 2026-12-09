@@ -72,10 +72,16 @@ describe('chatApi', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ question: '你好' })
   })
 
-  it('lists chat models and enhances prompts', async () => {
+  it('lists remote chat models, forces refresh and enhances prompts', async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => jsonResponse({
-        code: 0, message: 'OK', data: [{ id: 'm1', name: '模型一', enabled: true }],
+        code: 0, message: 'OK', data: [
+          { id: 'deepseek-chat', name: 'deepseek-chat', enabled: true },
+          { id: 'deepseek-reasoner', name: 'deepseek-reasoner', enabled: true },
+        ],
+      }))
+      .mockImplementationOnce(async () => jsonResponse({
+        code: 0, message: 'OK', data: [],
       }))
       .mockImplementationOnce(async () => jsonResponse({
         code: 0, message: 'OK', data: { enhanced: '改写后的问题' },
@@ -83,16 +89,20 @@ describe('chatApi', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const models = await chatApi.models()
-    const enhanced = await chatApi.enhancePrompt('原问题', 'm1')
+    await chatApi.models(true)
+    const enhanced = await chatApi.enhancePrompt('原问题', 'deepseek-reasoner')
 
-    expect(models).toEqual([{ id: 'm1', name: '模型一', enabled: true }])
+    expect(models.map((model) => model.id)).toEqual(['deepseek-chat', 'deepseek-reasoner'])
     expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/models')
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/chat/models?refresh=true')
     expect(enhanced.enhanced).toBe('改写后的问题')
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/chat/enhance-prompt')
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ question: '原问题', modelId: 'm1' })
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/chat/enhance-prompt')
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      question: '原问题', modelId: 'deepseek-reasoner',
+    })
   })
 
-  it('uploads audio as multipart form data for transcription', async () => {
+  it('uploads audio as multipart form data without a model selector', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({
       code: 0, message: 'OK', data: { text: '识别出的文字' },
     }))
@@ -107,6 +117,7 @@ describe('chatApi', () => {
     expect(init.method).toBe('POST')
     expect(init.body).toBeInstanceOf(FormData)
     expect((init.body as FormData).get('file')).not.toBeNull()
+    expect((init.body as FormData).get('modelId')).toBeNull()
     // 让浏览器自行生成 multipart boundary，不能手动指定 Content-Type
     expect(init.headers['Content-Type']).toBeUndefined()
   })

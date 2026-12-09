@@ -61,8 +61,19 @@ export type ModelConfig = {
   text: ModelTarget
 }
 
-/** 可选文本模型条目（问答页模型切换用；管理页可编辑完整字段）。 */
-export type TextModel = {
+/** TTS 语音合成模型；voice 为空时服务端使用模型默认音色。 */
+export type TtsModel = {
+  id: string
+  name: string
+  baseUrl: string
+  apiKey: string
+  model: string
+  voice: string
+  enabled: boolean
+}
+
+/** STT 语音转文本模型。 */
+export type SttModel = {
   id: string
   name: string
   baseUrl: string

@@ -9,6 +9,8 @@ public record ChatSessionVO(
     String title,
     LocalDateTime createdAt,
     LocalDateTime updatedAt,
-    LocalDateTime firstMessageAt
+    LocalDateTime firstMessageAt,
+    Integer contextTurns,
+    String contextSummary
 ) {
 }

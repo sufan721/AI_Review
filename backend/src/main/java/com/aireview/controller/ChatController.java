@@ -71,4 +71,21 @@ public class ChatController {
         @Valid @RequestBody AskQuestionRequest request) {
         return Result.ok(chatService.askChat(id, request));
     }
+
+    /** 增加上下文：调大提问时带入的历史对话轮数。 */
+    @PostMapping("/{id}/context/increase")
+    public Result<ChatSessionVO> increaseContext(@PathVariable Long id) {
+        return Result.ok(chatService.increaseContext(id));
+    }
+
+    /** 压缩上下文：把历史对话交给模型摘要。可选 modelId 指定文本模型。 */
+    @PostMapping("/{id}/context/compress")
+    public Result<ChatSessionVO> compressContext(@PathVariable Long id,
+        @RequestBody(required = false) CompressContextRequest request) {
+        String modelId = request == null ? null : request.modelId();
+        return Result.ok(chatService.compressContext(id, modelId));
+    }
+
+    public record CompressContextRequest(String modelId) {
+    }
 }

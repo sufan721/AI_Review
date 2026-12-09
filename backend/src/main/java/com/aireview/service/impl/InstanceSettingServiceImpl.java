@@ -9,7 +9,8 @@ import com.aireview.dto.GeneralSetting;
 import com.aireview.dto.InstanceSettingVO;
 import com.aireview.dto.ModelConfig;
 import com.aireview.dto.PersistenceSetting;
-import com.aireview.dto.TextModel;
+import com.aireview.dto.SttModel;
+import com.aireview.dto.TtsModel;
 import com.aireview.entity.InstanceSetting;
 import com.aireview.mapper.InstanceSettingMapper;
 import com.aireview.security.RequireRole;
@@ -39,7 +40,8 @@ public class InstanceSettingServiceImpl implements InstanceSettingService {
     public static final String NAME_PERSISTENCE = "PERSISTENCE";
     public static final String NAME_STORAGE = "STORAGE";
     public static final String NAME_MODEL = "MODEL";
-    public static final String NAME_TEXT_MODELS = "TEXT_MODELS";
+    public static final String NAME_TTS_MODELS = "TTS_MODELS";
+    public static final String NAME_STT_MODELS = "STT_MODELS";
 
     private static final Logger log = LoggerFactory.getLogger(InstanceSettingServiceImpl.class);
     private final InstanceSettingMapper instanceSettingMapper;
@@ -216,33 +218,50 @@ public class InstanceSettingServiceImpl implements InstanceSettingService {
     }
 
     @Override
-    public List<TextModel> getTextModels() {
-        InstanceSetting setting = find(NAME_TEXT_MODELS);
-        if (setting == null || setting.getValue() == null || setting.getValue().isBlank()) {
+    public List<TtsModel> getTtsModels() {
+        InstanceSetting setting = find(NAME_TTS_MODELS);
+        if (setting == null || setting.getValue() == null || setting.getValue().isBlank()
+            || !TtsModel.isValidJson(setting.getValue())) {
             return List.of();
         }
-        if (!TextModel.isValidJson(setting.getValue())) {
-            log.warn("instance_setting.TEXT_MODELS 中的 JSON 已损坏，本次按空列表处理");
-            return List.of();
-        }
-        return TextModel.fromJson(setting.getValue());
+        return TtsModel.fromJson(setting.getValue());
     }
 
     @Override
     @Transactional
     @RequireRole("ROLE_ADMIN")
-    public List<TextModel> upsertTextModels(List<TextModel> models) {
-        List<TextModel> normalized = (models == null ? List.<TextModel>of() : models).stream()
-            .filter(model -> model != null)
-            .map(TextModel::normalize)
-            .filter(model -> !model.id().isBlank())
-            .collect(Collectors.toList());
-        // 校验 id 唯一，避免切换时命中歧义
-        long uniqueIds = normalized.stream().map(TextModel::id).distinct().count();
-        if (uniqueIds != normalized.size()) {
+    public List<TtsModel> upsertTtsModels(List<TtsModel> models) {
+        List<TtsModel> normalized = (models == null ? List.<TtsModel>of() : models).stream()
+            .filter(model -> model != null).map(TtsModel::normalize)
+            .filter(model -> !model.id().isBlank()).collect(Collectors.toList());
+        if (normalized.stream().map(TtsModel::id).distinct().count() != normalized.size()) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "模型标识不能重复");
         }
-        upsert(NAME_TEXT_MODELS, TextModel.toJson(normalized), "可选文本模型列表（问答页切换用）");
+        upsert(NAME_TTS_MODELS, TtsModel.toJson(normalized), "可选 TTS 语音合成模型列表");
+        return normalized;
+    }
+
+    @Override
+    public List<SttModel> getSttModels() {
+        InstanceSetting setting = find(NAME_STT_MODELS);
+        if (setting == null || setting.getValue() == null || setting.getValue().isBlank()
+            || !SttModel.isValidJson(setting.getValue())) {
+            return List.of();
+        }
+        return SttModel.fromJson(setting.getValue());
+    }
+
+    @Override
+    @Transactional
+    @RequireRole("ROLE_ADMIN")
+    public List<SttModel> upsertSttModels(List<SttModel> models) {
+        List<SttModel> normalized = (models == null ? List.<SttModel>of() : models).stream()
+            .filter(model -> model != null).map(SttModel::normalize)
+            .filter(model -> !model.id().isBlank()).collect(Collectors.toList());
+        if (normalized.stream().map(SttModel::id).distinct().count() != normalized.size()) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "模型标识不能重复");
+        }
+        upsert(NAME_STT_MODELS, SttModel.toJson(normalized), "可选 STT 语音转文本模型列表");
         return normalized;
     }
 

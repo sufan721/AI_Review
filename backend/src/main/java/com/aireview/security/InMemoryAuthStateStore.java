@@ -21,8 +21,6 @@ public class InMemoryAuthStateStore implements AuthStateStore {
     @Override
     public String getAndDelete(String key) {
         Entry removed = entries.remove(key);
-        System.err.println("[DEBUG getAndDelete] store=" + System.identityHashCode(this)
-            + " key=" + key + " removedNull=" + (removed == null) + " size=" + entries.size());
         if (removed == null || removed.expired(System.currentTimeMillis())) {
             return null;
         }
@@ -34,8 +32,6 @@ public class InMemoryAuthStateStore implements AuthStateStore {
         long now = System.currentTimeMillis();
         Entry fresh = new Entry(value, expireAt(ttl));
         Entry winner = entries.putIfAbsent(key, fresh);
-        System.err.println("[DEBUG setIfAbsent] store=" + System.identityHashCode(this)
-            + " key=" + key + " winnerNull=" + (winner == null) + " size=" + entries.size());
         if (winner == null) {
             return true;
         }

@@ -3,11 +3,13 @@ spring:
     name: ai-review
   datasource:
     # characterEncoding 必须是 Java 字符集名（UTF-8），写成 utf8mb4 会被驱动拒绝
-    url: ${DB_URL:jdbc:mysql://localhost:3306/memo?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
+    # forceConnectionTimeZoneToSession=true：每个 JDBC 会话都强制 +08:00，
+    # 让 MySQL 的 CURRENT_TIMESTAMP / NOW() 返回并写入北京时间。
+    url: ${DB_URL:jdbc:mysql://localhost:3306/memo?useUnicode=true&characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:memo}
     password: ${DB_PASSWORD:memo}
   jackson:
-    time-zone: GMT+8
+    time-zone: Asia/Shanghai
   servlet:
     multipart:
       # 单附件 200MB + 余量；业务层 AttachmentStorageSetting.maxSizeMb 再做精确校验
@@ -54,6 +56,15 @@ ai-review:
     mail-enabled: ${AUTH_MAIL_ENABLED:false}
     # SSO 模拟 IdP 登录页在前端回跳的地址（带协议），用于演示完整 OIDC 回调
     frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+  session:
+    # 认证会话缓存：TTL 叠加随机抖动防雪崩；空值短 TTL 防穿透；改密码/授权后主动失效
+    cache-ttl-seconds: ${SESSION_CACHE_TTL_SECONDS:300}
+    cache-jitter-seconds: ${SESSION_CACHE_JITTER_SECONDS:60}
+    missing-ttl-seconds: ${SESSION_MISSING_TTL_SECONDS:30}
+  rag:
+    # 向量检索结果缓存：出库优先走 Redis，未命中回源 Milvus；入库仍写 Milvus 并失效缓存
+    cache-ttl-seconds: ${RAG_CACHE_TTL_SECONDS:300}
+    cache-jitter-seconds: ${RAG_CACHE_JITTER_SECONDS:60}
   persistence:
     # 运维硬开关：关闭后后台配置的 autoBackup 不生效（应急止血）
     auto-backup-enabled: ${PERSISTENCE_AUTO_BACKUP_ENABLED:true}

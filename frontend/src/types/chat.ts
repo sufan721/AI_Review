@@ -39,6 +39,10 @@ export type ChatSession = {
   updatedAt: string
   /** 首条用户消息的时间；为空表示尚未提问，列表不显示时间。 */
   firstMessageAt: string | null
+  /** 提问时带入的历史对话轮数。 */
+  contextTurns: number
+  /** 压缩后的历史对话摘要。 */
+  contextSummary: string | null
 }
 
 /** 回看会话时服务端返回的消息与当时保存的范围快照。 */
@@ -47,7 +51,7 @@ export type ChatMessagePage = {
   selectedScope: SelectedScope | null
 }
 
-/** 问答页可选文本模型（脱敏，不含 apiKey）。 */
+/** 问答页可选文本模型（脱敏）：由后端调用远端 API 的 /models 返回，不含 apiKey / baseUrl。 */
 export type ChatModelOption = {
   id: string
   name: string

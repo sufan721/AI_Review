@@ -73,6 +73,42 @@ class ChatServiceImplTest {
     }
 
     @Test
+    void listOrdersSessionsByLatestActivity() {
+        ChatSession older = session(1L, 42L, "chat", "较早会话");
+        older.setCreatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        older.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        ChatSession newer = session(2L, 42L, "chat", "刚聊过的会话");
+        newer.setCreatedAt(java.time.LocalDateTime.of(2026, 12, 1, 8, 0));
+        newer.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 1, 8, 0));
+        when(sessionMapper.selectList(any())).thenReturn(List.of(newer, older));
+        // 会话 2 最近一条消息更晚，应排到最前
+        ChatMessage latest = new ChatMessage();
+        latest.setSessionId(2L);
+        latest.setCreatedAt(java.time.LocalDateTime.of(2026, 12, 9, 20, 0));
+        when(messageMapper.selectList(any())).thenReturn(List.of(latest));
+
+        List<ChatSessionVO> result = service.list(null);
+
+        assertThat(result).extracting(ChatSessionVO::id).containsExactly(2L, 1L);
+    }
+
+    @Test
+    void listFallsBackToSessionTimeWhenNoMessages() {
+        ChatSession old = session(1L, 42L, "chat", "旧的");
+        old.setCreatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        old.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        ChatSession latest = session(2L, 42L, "chat", "新建的空会话");
+        latest.setCreatedAt(java.time.LocalDateTime.of(2026, 12, 9, 20, 0));
+        latest.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 9, 20, 0));
+        when(sessionMapper.selectList(any())).thenReturn(List.of(old, latest));
+        when(messageMapper.selectList(any())).thenReturn(List.of());
+
+        List<ChatSessionVO> result = service.list(null);
+
+        assertThat(result).extracting(ChatSessionVO::id).containsExactly(2L, 1L);
+    }
+
+    @Test
     void createSetsCurrentUserDefaultTitleAndUnifiedMode() {
         when(sessionMapper.selectList(any())).thenReturn(List.of());
         when(sessionMapper.selectById(any())).thenAnswer(inv -> session(1L, 42L, "chat", "新会话"));
@@ -152,8 +188,8 @@ class ChatServiceImplTest {
             m.setContent("你好");
             return m;
         });
-        // 服务调用同时带上计费场景与可选模型 id
-        when(modelClientProvider.chat(eq("你好"), eq(ModelClientProvider.SCENE_CHAT), isNull()))
+        when(modelClientProvider.chatWithMessages(isNull(), anyList(),
+            eq(ModelClientProvider.SCENE_CHAT), isNull()))
             .thenReturn("你好！有什么可以帮你？");
 
         AskResultVO result = service.askChat(7L, new AskQuestionRequest("  你好  "));
@@ -175,8 +211,8 @@ class ChatServiceImplTest {
         userMessage.setContent("请问差旅报销标准是什么？");
         userMessage.setCreatedAt(java.time.LocalDateTime.of(2026, 12, 9, 14, 0, 0));
         when(messageMapper.selectById(any())).thenReturn(userMessage);
-        when(modelClientProvider.chat(anyString(), eq(ModelClientProvider.SCENE_CHAT), isNull()))
-            .thenReturn("回答");
+        when(modelClientProvider.chatWithMessages(isNull(), anyList(),
+            eq(ModelClientProvider.SCENE_CHAT), isNull())).thenReturn("回答");
         when(modelClientProvider.summarizeTitle(anyString(), isNull())).thenReturn("差旅报销标准咨询");
 
         AskResultVO result = service.askChat(7L, new AskQuestionRequest("请问差旅报销标准是什么？"));
@@ -196,15 +232,18 @@ class ChatServiceImplTest {
         userMessage.setSessionId(7L);
         userMessage.setRole("user");
         userMessage.setContent("这是一条模型摘要失败时的长提问内容");
-        // 两次 insert 各自回查到的是不同消息行，模拟真实 mapper 行为
-        ChatMessage assistantMessage = new ChatMessage();
-        assistantMessage.setId(101L);
-        assistantMessage.setSessionId(7L);
-        assistantMessage.setRole("assistant");
-        assistantMessage.setContent("回答");
-        when(messageMapper.selectById(any())).thenReturn(userMessage, assistantMessage);
-        when(modelClientProvider.chat(anyString(), eq(ModelClientProvider.SCENE_CHAT), isNull()))
-            .thenReturn("回答");
+        java.util.Map<Long, ChatMessage> stored = new java.util.HashMap<>();
+        final long[] nextId = {100L};
+        when(messageMapper.insert(any(ChatMessage.class))).thenAnswer(inv -> {
+            ChatMessage message = inv.getArgument(0);
+            message.setId(nextId[0]++);
+            stored.put(message.getId(), message);
+            return 1;
+        });
+        when(messageMapper.selectById(any())).thenAnswer(inv ->
+            stored.getOrDefault(inv.getArgument(0), userMessage));
+        when(modelClientProvider.chatWithMessages(isNull(), anyList(),
+            eq(ModelClientProvider.SCENE_CHAT), isNull())).thenReturn("回答");
         when(modelClientProvider.summarizeTitle(anyString(), isNull()))
             .thenThrow(new RuntimeException("模型不可用"));
 
@@ -224,13 +263,17 @@ class ChatServiceImplTest {
         userMessage.setSessionId(7L);
         userMessage.setContent("第二批问题");
         when(messageMapper.selectById(any())).thenReturn(userMessage);
-        when(modelClientProvider.chat(anyString(), eq(ModelClientProvider.SCENE_CHAT), isNull()))
-            .thenReturn("回答");
+        when(modelClientProvider.chatWithMessages(isNull(), anyList(),
+            eq(ModelClientProvider.SCENE_CHAT), isNull())).thenReturn("回答");
 
         AskResultVO result = service.askChat(7L, new AskQuestionRequest("第二批问题"));
 
         assertThat(result.session().title()).isEqualTo("自定义标题");
-        verify(sessionMapper, never()).updateById(any(ChatSession.class));
+        // 非首条消息也要刷新活跃时间，供列表「最近消息置顶」使用
+        ArgumentCaptor<ChatSession> captor = ArgumentCaptor.forClass(ChatSession.class);
+        verify(sessionMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getUpdatedAt()).isNotNull();
+        assertThat(captor.getValue().getFirstMessageAt()).isNull();
     }
 
     @Test

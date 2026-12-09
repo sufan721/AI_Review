@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import MarkdownRenderer from '../markdown/MarkdownRenderer.vue'
 import CitationCard from './CitationCard.vue'
 import { useAuthStore } from '../../stores/auth'
+import { formatBeijingTime } from '../../utils/dateTime'
 import type { ChatMessage } from '../../types/chat'
 
 const props = defineProps<{ message: ChatMessage }>()
@@ -34,7 +35,7 @@ const userInitial = computed(() => {
           <CitationCard v-for="citation in message.citations" :key="citation.chunkId" :citation="citation" />
         </div>
       </div>
-      <time class="bubble__time">{{ message.createdAt }}</time>
+      <time class="bubble__time" :datetime="message.createdAt">{{ formatBeijingTime(message.createdAt) }}</time>
     </div>
   </article>
 </template>

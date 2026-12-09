@@ -187,6 +187,7 @@ public class AuthServiceImpl implements AuthService {
         }
         // 写入新哈希并自增 token_version，旧 JWT 立即失效
         userMapper.updatePasswordAndBumpVersion(userId, passwordEncoder.encode(request.newPassword()));
+        tokenService.invalidateSession(userId);
         log.info("用户改密码成功 userId={}", userId);
     }
 

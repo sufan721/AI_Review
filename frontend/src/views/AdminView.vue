@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { adminApi, identityProviderApi, instanceSettingApi } from '../api/admin'
 import { useAuthStore } from '../stores/auth'
+import VoiceModelsPanel from '../components/admin/VoiceModelsPanel.vue'
 import { CRON_OPTIONS, usePersistenceStore } from '../stores/persistence'
 import { useAttachmentStorageStore } from '../stores/attachmentStorage'
 import type { BackupRecord, PersistenceSetting } from '../types/persistence'
@@ -20,7 +21,6 @@ import type {
   LogLevelFilter,
   ModelConfig,
   ModelTarget,
-  TextModel,
 } from '../types/admin'
 import { logLevelClass } from '../utils/logs'
 
@@ -289,30 +289,6 @@ async function loadModel(): Promise<void> {
     }
     saveState.value = 'success'
     suppressDirtyWatch = false
-    textModels.value = await instanceSettingApi.textModels()
-  })
-}
-
-// ---- 可选文本模型列表（问答页切换用） ----
-const textModels = ref<TextModel[]>([])
-
-function newTextModel(): TextModel {
-  return { id: '', name: '', baseUrl: '', apiKey: '', model: '', enabled: true }
-}
-
-function addTextModel(): void {
-  textModels.value.push(newTextModel())
-}
-
-function removeTextModel(index: number): void {
-  textModels.value.splice(index, 1)
-}
-
-async function saveTextModels(): Promise<void> {
-  await run(async () => {
-    const saved = await instanceSettingApi.updateTextModels(textModels.value)
-    textModels.value = saved.map((model) => ({ ...model }))
-    notice.value = '可选文本模型列表已保存，问答页点「刷新模型」后生效'
   })
 }
 
@@ -793,7 +769,7 @@ onUnmounted(() => persistence.cancelPolling())
           <div class="card__head">
             <div>
               <h2 class="card__title">文本模型</h2>
-              <span class="card__hint">大语言模型，用于文本生成与问答</span>
+              <span class="card__hint">问答页可选模型由该服务的 /models 接口实时返回，此处 Base URL 与 API Key 决定清单来源</span>
             </div>
           </div>
           <div class="card__body form-stack">
@@ -815,7 +791,7 @@ onUnmounted(() => persistence.cancelPolling())
               <input v-model="modelConfig.text.apiKey" class="control" type="password" placeholder="sk-…" autocomplete="off" />
             </label>
             <label class="field">
-              <span>模型名称</span>
+              <span>默认模型名称（仅作回退）</span>
               <input v-model="modelConfig.text.model" class="control" type="text" placeholder="例如 deepseek-chat" />
             </label>
             <div class="card__foot">
@@ -831,53 +807,7 @@ onUnmounted(() => persistence.cancelPolling())
           </div>
         </div>
 
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">可选文本模型</h2>
-              <span class="card__hint">问答页可切换的模型列表；保存后需在问答页点「刷新模型」生效</span>
-            </div>
-          </div>
-          <div class="card__body form-stack">
-            <p v-if="textModels.length === 0" class="muted">还没有可选模型，点下方「新增模型」添加。</p>
-            <div v-for="(entry, index) in textModels" :key="index" class="text-model-row">
-              <div class="text-model-row__head">
-                <span class="text-model-row__title">模型 {{ index + 1 }}</span>
-                <label class="text-model-row__enable">
-                  <input v-model="entry.enabled" type="checkbox" /> 启用
-                </label>
-                <button class="btn btn-ghost btn-sm" type="button" @click="removeTextModel(index)">删除</button>
-              </div>
-              <div class="text-model-row__grid">
-                <label class="field">
-                  <span>显示名称</span>
-                  <input v-model="entry.name" class="control" type="text" placeholder="例如 DeepSeek Chat" />
-                </label>
-                <label class="field">
-                  <span>模型标识 ID</span>
-                  <input v-model="entry.id" class="control" type="text" placeholder="例如 deepseek-chat" />
-                </label>
-                <label class="field">
-                  <span>API Base URL</span>
-                  <input v-model="entry.baseUrl" class="control" type="text" placeholder="例如 https://api.deepseek.com" />
-                </label>
-                <label class="field">
-                  <span>API Key</span>
-                  <input v-model="entry.apiKey" class="control" type="password" placeholder="sk-…" autocomplete="off" />
-                </label>
-                <label class="field">
-                  <span>模型名称</span>
-                  <input v-model="entry.model" class="control" type="text" placeholder="例如 deepseek-chat" />
-                </label>
-              </div>
-            </div>
-            <div class="card__foot">
-              <button class="btn btn-ghost btn-sm" type="button" @click="addTextModel">新增模型</button>
-              <div class="spacer" />
-              <button class="btn btn-primary btn-sm" type="button" @click="saveTextModels">保存模型列表</button>
-            </div>
-          </div>
-        </div>
+        <VoiceModelsPanel />
       </section>
 
       <!-- 数据持久化：概览 / 策略 / 备份历史 -->
@@ -1471,34 +1401,6 @@ onUnmounted(() => persistence.cancelPolling())
 
 .form-stack .policy {
   padding: var(--space-3) 0;
-}
-
-.text-model-row {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-sunken);
-}
-.text-model-row__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-.text-model-row__title {
-  font-weight: 600;
-  font-size: 13px;
-}
-.text-model-row__enable {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-}
-.text-model-row__grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3) var(--space-4);
 }
 
 .card__foot {

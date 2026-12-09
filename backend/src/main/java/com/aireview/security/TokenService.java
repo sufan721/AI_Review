@@ -22,15 +22,18 @@ public class TokenService {
     private final JwtUtil jwtUtil;
     private final AuthStateStore store;
     private final UserMapper userMapper;
+    private final SessionStateService sessionStates;
     private final long accessTtlSeconds;
     private final long refreshTtlSeconds;
 
     public TokenService(JwtUtil jwtUtil, AuthStateStore store, UserMapper userMapper,
+        SessionStateService sessionStates,
         @Value("${jwt.access-ttl-seconds:1800}") long accessTtlSeconds,
         @Value("${jwt.refresh-ttl-seconds:604800}") long refreshTtlSeconds) {
         this.jwtUtil = jwtUtil;
         this.store = store;
         this.userMapper = userMapper;
+        this.sessionStates = sessionStates;
         this.accessTtlSeconds = accessTtlSeconds;
         this.refreshTtlSeconds = refreshTtlSeconds;
     }
@@ -79,12 +82,17 @@ public class TokenService {
      * 用户禁用或不存在也视为失效。
      */
     public boolean isTokenVersionValid(Long userId, int tokenVersion) {
-        User user = userMapper.selectById(userId);
-        if (user == null || !Integer.valueOf(1).equals(user.getStatus())) {
+        SessionState state = sessionStates.load(userId);
+        if (!state.valid()) {
             return false;
         }
-        int current = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
+        int current = state.tokenVersion() == null ? 0 : state.tokenVersion();
         return current == tokenVersion;
+    }
+
+    /** 改密码/重置/禁用等写操作后主动失效会话缓存，使旧令牌立即失效。 */
+    public void invalidateSession(Long userId) {
+        sessionStates.invalidate(userId);
     }
 
     public UserVO toVO(User user) {

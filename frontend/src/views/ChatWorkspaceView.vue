@@ -6,6 +6,7 @@ import MessageBubble from '../components/chat/MessageBubble.vue'
 import ScopePicker from '../components/chat/ScopePicker.vue'
 import { chatApi } from '../api/chat'
 import { useChatSessionsStore } from '../stores/chatSessions'
+import { formatBeijingTime } from '../utils/dateTime'
 import type { ChatModelOption, SelectedScope } from '../types/chat'
 
 const route = useRoute()
@@ -14,10 +15,11 @@ const store = useChatSessionsStore()
 
 const pageError = ref('')
 const askError = ref('')
+const modelsError = ref('')
 const renamingId = ref<number | null>(null)
 const renameText = ref('')
 
-// 提问输入与文本模型选择
+// 提问输入与 chat 模型选择；TTS/STT 属于语音能力，配置在设置里，不在对话输入框出现。
 const question = ref('')
 const modelId = ref<string | null>(null)
 const models = ref<ChatModelOption[]>([])
@@ -61,17 +63,20 @@ async function syncSelection(): Promise<void> {
   }
 }
 
-/** 加载可选文本模型；若当前选中项已不在列表中则回退默认。 */
-async function loadModels(): Promise<void> {
+/** 拉取远端 API 的模型清单；不重载会话、消息或输入内容；失败时保留当前列表与选择。 */
+async function refreshChatModels(force = false): Promise<void> {
+  if (modelsLoading.value) return
   modelsLoading.value = true
+  modelsError.value = ''
   try {
-    models.value = await chatApi.models()
-    if (modelId.value !== null && !models.value.some((model) => model.id === modelId.value)) {
-      modelId.value = null
+    const next = await chatApi.models(force)
+    models.value = next
+    // 始终显式带上 modelId，确保提问用的就是下拉选中的远端模型
+    if (modelId.value === null || !next.some((model) => model.id === modelId.value)) {
+      modelId.value = next[0]?.id ?? null
     }
-  } catch {
-    // 模型列表加载失败不阻断问答，仍可用默认模型
-    models.value = []
+  } catch (caught) {
+    modelsError.value = caught instanceof Error ? caught.message : '远端模型列表获取失败'
   } finally {
     modelsLoading.value = false
   }
@@ -80,7 +85,7 @@ async function loadModels(): Promise<void> {
 onMounted(async () => {
   await loadList()
   await syncSelection()
-  await loadModels()
+  await refreshChatModels()
 })
 
 watch(() => route.params.id, () => {
@@ -160,7 +165,7 @@ async function ask(text: string): Promise<void> {
   }
 }
 
-/** 增强提示词：用当前选中的模型改写输入，回填输入框。 */
+/** 增强提示词：用当前 chat 模型改写输入，回填输入框。 */
 async function enhance(): Promise<void> {
   const text = question.value.trim()
   if (text === '' || enhancing.value) return
@@ -216,7 +221,11 @@ const hasCurrent = computed(() => store.currentId !== null)
               :to="{ name: 'chats', params: { id: String(session.id) } }"
             >
               <span class="session__title">{{ session.title || `会话 ${session.id}` }}</span>
-              <time v-if="session.firstMessageAt" class="session__time">{{ session.firstMessageAt }}</time>
+              <time
+                v-if="session.firstMessageAt"
+                class="session__time"
+                :datetime="session.firstMessageAt"
+              >{{ formatBeijingTime(session.firstMessageAt) }}</time>
             </RouterLink>
             <span class="session__actions">
               <button
@@ -241,21 +250,24 @@ const hasCurrent = computed(() => store.currentId !== null)
     <section class="chat">
       <template v-if="hasCurrent">
         <header class="chat__head">
-          <div>
+          <div class="chat__head-copy">
             <h2>{{ store.current?.title || '新会话' }}</h2>
-            <p class="muted">点击「问答范围」选择检索资料，不选则直接聊天。</p>
+            <p class="muted">选择知识库或指定资料进行知识增强，不选则直接聊天。</p>
           </div>
+          <ScopePicker
+            :key="store.currentId ?? 'empty'"
+            :model-value="store.scope"
+            @update:model-value="onScopeChange"
+          />
         </header>
 
-        <ScopePicker :model-value="store.scope" @update:model-value="onScopeChange" />
-
         <p v-if="askError !== ''" class="form-error">{{ askError }}</p>
+        <p v-if="modelsError !== ''" class="form-error">
+          模型列表获取失败：{{ modelsError }}
+        </p>
         <p v-if="store.loading" class="muted">加载中…</p>
 
         <div class="messages">
-          <p v-if="!store.loading && store.messages.length === 0" class="muted empty">
-            输入问题开始聊天；需要基于资料回答时，先在上方选择范围。
-          </p>
           <MessageBubble
             v-for="message in store.messages"
             :key="message.id"
@@ -271,7 +283,7 @@ const hasCurrent = computed(() => store.currentId !== null)
           :enhancing="enhancing"
           :disabled="store.asking"
           @submit="ask"
-          @refresh-models="loadModels"
+          @refresh-models="refreshChatModels(true)"
           @enhance="enhance"
         />
       </template>
@@ -394,11 +406,18 @@ const hasCurrent = computed(() => store.currentId !== null)
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 16px 20px;
+  padding: 16px 20px 32px;
   overflow: hidden;
 }
 .chat__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
   margin-bottom: var(--space-4);
+}
+.chat__head-copy {
+  min-width: 0;
 }
 .chat__head h2 {
   margin: 0 0 4px;
@@ -423,5 +442,10 @@ const hasCurrent = computed(() => store.currentId !== null)
 .empty {
   padding: 40px 0;
   text-align: center;
+}
+@media (max-width: 900px) {
+  .chat__head {
+    flex-direction: column;
+  }
 }
 </style>

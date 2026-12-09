@@ -493,7 +493,7 @@ onMounted(async () => {
 .scope__panel {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
   z-index: 20;
   width: 440px;
   max-width: calc(100vw - 40px);

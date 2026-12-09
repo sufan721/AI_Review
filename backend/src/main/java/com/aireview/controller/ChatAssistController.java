@@ -3,10 +3,9 @@ package com.aireview.controller;
 import com.aireview.common.BusinessException;
 import com.aireview.common.Result;
 import com.aireview.common.ResultCode;
-import com.aireview.dto.TextModel;
+import com.aireview.dto.ChatModelOption;
 import com.aireview.index.IndexingException;
 import com.aireview.index.ModelClientProvider;
-import com.aireview.service.InstanceSettingService;
 import com.aireview.util.UserContext;
 import jakarta.validation.constraints.NotBlank;
 import java.io.IOException;
@@ -20,32 +19,35 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 问答辅助接口：可选文本模型列表（脱敏）与提示词增强。所有登录用户可用。
+ * 问答辅助接口：远端 chat 模型列表（脱敏）、提示词增强与语音转写。所有登录用户可用。
  */
 @RestController
 @RequestMapping("/api/chat")
 public class ChatAssistController {
 
-    private final InstanceSettingService instanceSettingService;
     private final ModelClientProvider modelClientProvider;
 
-    public ChatAssistController(InstanceSettingService instanceSettingService,
-        ModelClientProvider modelClientProvider) {
-        this.instanceSettingService = instanceSettingService;
+    public ChatAssistController(ModelClientProvider modelClientProvider) {
         this.modelClientProvider = modelClientProvider;
     }
 
-    /** 问答页可选文本模型列表；刻意不返回 apiKey、baseUrl 等敏感配置。 */
+    /**
+     * 问答页 chat 模型列表：实时调用文本模型服务端的 {@code GET /models}，
+     * 不再读 instance_setting.MODEL 里手填的模型名；返回值刻意不含 apiKey、baseUrl。
+     * {@code refresh=true} 由用户点击「刷新模型」触发，跳过服务端缓存。
+     */
     @GetMapping("/models")
-    public Result<List<TextModel.Option>> models() {
+    public Result<List<ChatModelOption>> models(
+        @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
         UserContext.require();
-        return Result.ok(instanceSettingService.getTextModels().stream()
-            .filter(TextModel::enabled)
-            .map(TextModel::toOption)
-            .toList());
+        try {
+            return Result.ok(modelClientProvider.listChatModels(refresh));
+        } catch (IndexingException exception) {
+            throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE, exception.getMessage());
+        }
     }
 
-    /** 增强提示词：按选定模型把用户输入改写为更清晰具体的提示词。 */
+    /** 增强提示词：按当前 chat 模型把用户输入改写为更清晰具体的提示词。 */
     @PostMapping("/enhance-prompt")
     public Result<EnhancePromptVO> enhancePrompt(@RequestBody EnhancePromptRequest request) {
         UserContext.require();
@@ -64,7 +66,8 @@ public class ChatAssistController {
 
     /** 语音转文字：接收浏览器录音，返回可直接填入输入框的文字。 */
     @PostMapping("/transcribe")
-    public Result<TranscriptionVO> transcribe(@RequestParam("file") MultipartFile file) {
+    public Result<TranscriptionVO> transcribe(@RequestParam("file") MultipartFile file,
+        @RequestParam(value = "modelId", required = false) String modelId) {
         UserContext.require();
         if (file.isEmpty()) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "录音文件为空");
@@ -78,7 +81,7 @@ public class ChatAssistController {
         }
         try {
             return Result.ok(new TranscriptionVO(
-                modelClientProvider.transcribe(file.getBytes(), filename, file.getContentType())));
+                modelClientProvider.transcribe(file.getBytes(), filename, file.getContentType(), modelId)));
         } catch (IndexingException exception) {
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE, "语音识别服务暂时不可用，请稍后重试");
         } catch (IOException exception) {

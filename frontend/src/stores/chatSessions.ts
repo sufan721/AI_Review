@@ -63,6 +63,8 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
       createdAt: '',
       updatedAt: '',
       firstMessageAt: null,
+      contextTurns: 3,
+      contextSummary: null,
     }
     loading.value = true
     try {
@@ -92,6 +94,36 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
       sessions.value = sessions.value.map((item) => (item.id === updated.id ? updated : item))
     } catch (caught) {
       error.value = caught instanceof Error ? caught.message : '范围保存失败'
+      throw caught
+    }
+  }
+
+  /** 同步会话对象到列表与当前会话，避免重复代码。 */
+  function applySession(updated: ChatSession): void {
+    sessions.value = sessions.value.map((item) => (item.id === updated.id ? updated : item))
+    if (current.value?.id === updated.id) current.value = updated
+  }
+
+  /** 增加上下文轮数；无会话时忽略。 */
+  async function increaseContext(): Promise<void> {
+    if (current.value === null) throw new Error('请先选择或新建会话')
+    error.value = ''
+    try {
+      applySession(await chatApi.increaseContext(current.value.id))
+    } catch (caught) {
+      error.value = caught instanceof Error ? caught.message : '增加上下文失败'
+      throw caught
+    }
+  }
+
+  /** 压缩上下文：把历史对话交给模型摘要。 */
+  async function compressContext(modelId?: string | null): Promise<void> {
+    if (current.value === null) throw new Error('请先选择或新建会话')
+    error.value = ''
+    try {
+      applySession(await chatApi.compressContext(current.value.id, modelId))
+    } catch (caught) {
+      error.value = caught instanceof Error ? caught.message : '压缩上下文失败'
       throw caught
     }
   }
@@ -136,12 +168,12 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
       const payload = modelId ? { ...base, modelId } : base
       const result = await chatApi.ask(current.value.id, payload)
       messages.value = [...messages.value, result.userMessage, result.assistantMessage]
-      // 首条提问后服务端会生成标题与首条消息时间，同步回列表与当前会话
+      // 首条提问后服务端会生成标题与首条消息时间，同步回列表与当前会话；
+      // 同时把该会话移到列表最前，与后端「按最近活跃时间排序」保持一致
       if (result.session) {
         current.value = result.session
-        sessions.value = sessions.value.map((item) =>
-          item.id === result.session.id ? result.session : item,
-        )
+        const updated = result.session
+        sessions.value = [updated, ...sessions.value.filter((item) => item.id !== updated.id)]
       }
     } catch (caught) {
       error.value = caught instanceof Error ? caught.message : '提问失败'
@@ -177,6 +209,8 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
     persistScope,
     rename,
     remove,
+    increaseContext,
+    compressContext,
     ask,
     reset,
   }

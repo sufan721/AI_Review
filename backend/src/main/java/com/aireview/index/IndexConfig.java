@@ -42,7 +42,12 @@ public class IndexConfig {
         @Value("${ai-review.index.milvus.port:19530}") int port,
         @Value("${ai-review.index.milvus.collection:memo_chunks}") String collection,
         @Value("${ai-review.index.milvus.dimension:1024}") int dimension,
-        @Value("${ai-review.index.milvus.timeout-ms:10000}") long timeoutMs) {
-        return new MilvusVectorStore(host, port, collection, dimension, timeoutMs);
+        @Value("${ai-review.index.milvus.timeout-ms:10000}") long timeoutMs,
+        VectorSearchCache searchCache,
+        @Value("${ai-review.rag.cache-ttl-seconds:300}") long cacheTtlSeconds,
+        @Value("${ai-review.rag.cache-jitter-seconds:60}") int jitterSeconds) {
+        VectorStore milvus = new MilvusVectorStore(host, port, collection, dimension, timeoutMs);
+        // 出库走缓存、入库仍写 Milvus：业务侧无感，统一由装饰器收口。
+        return new CachedVectorStore(milvus, searchCache, cacheTtlSeconds, jitterSeconds);
     }
 }

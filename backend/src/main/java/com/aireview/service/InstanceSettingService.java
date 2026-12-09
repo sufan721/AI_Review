@@ -6,7 +6,8 @@ import com.aireview.dto.GeneralSetting;
 import com.aireview.dto.InstanceSettingVO;
 import com.aireview.dto.ModelConfig;
 import com.aireview.dto.PersistenceSetting;
-import com.aireview.dto.TextModel;
+import com.aireview.dto.SttModel;
+import com.aireview.dto.TtsModel;
 import java.util.List;
 
 /**
@@ -54,9 +55,13 @@ public interface InstanceSettingService {
     /** 写入 MODEL 设置；先校验并规范化，仅管理员可调用。 */
     ModelConfig upsertModel(ModelConfig setting);
 
-    /** 读取可选文本模型列表（问答页模型切换用）；缺失或损坏时返回空列表。 */
-    List<TextModel> getTextModels();
+    /** 读取/写入可选 TTS 模型列表；问答页只做语音合成测试。 */
+    List<TtsModel> getTtsModels();
 
-    /** 写入可选文本模型列表；先规范化，仅管理员可调用。 */
-    List<TextModel> upsertTextModels(List<TextModel> models);
+    List<TtsModel> upsertTtsModels(List<TtsModel> models);
+
+    /** 读取/写入可选 STT 模型列表；用于语音输入转写。 */
+    List<SttModel> getSttModels();
+
+    List<SttModel> upsertSttModels(List<SttModel> models);
 }

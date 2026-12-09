@@ -78,7 +78,7 @@ services:
       context: ../backend
     restart: unless-stopped
     environment:
-      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}
+      DB_URL: "jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useUnicode=true&characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&forceConnectionTimeZoneToSession=true"
       DB_USERNAME: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       REDIS_HOST: redis

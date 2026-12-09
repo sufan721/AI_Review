@@ -20,6 +20,10 @@ public class ChatSession {
     private String selectedScope;
     /** 首条用户消息的发送时间；尚未提问时为空，用于列表展示与自动生成标题。 */
     private LocalDateTime firstMessageAt;
+    /** 提问时带入的最近对话轮数（一问一答算一轮）；0 表示不带历史。 */
+    private Integer contextTurns;
+    /** 更早对话被压缩后的摘要，作为背景随每次提问带入。 */
+    private String contextSummary;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

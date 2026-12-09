@@ -33,4 +33,10 @@ public interface ChatService {
 
     /** 兼容旧接口：RAG 提问。 */
     AskResultVO askRag(Long sessionId, AskRagRequest request);
+
+    /** 增加上下文：调大提问时带入的历史轮数。 */
+    ChatSessionVO increaseContext(Long sessionId);
+
+    /** 压缩上下文：把历史对话交给模型摘要，保留少量最近原文。 */
+    ChatSessionVO compressContext(Long sessionId, String modelId);
 }

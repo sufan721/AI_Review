@@ -30,6 +30,8 @@ const session: ChatSession = {
   createdAt: '2026-12-08 10:00:00',
   updatedAt: '2026-12-08 10:00:00',
   firstMessageAt: null,
+  contextTurns: 3,
+  contextSummary: null,
 }
 
 const userMessage: ChatMessage = {
@@ -157,6 +159,22 @@ describe('chatSessions store', () => {
     expect(store.current?.firstMessageAt).toBe('2026-12-08 10:01:00')
     expect(store.sessions[0].title).toBe('报销标准？')
     expect(store.sessions[0].firstMessageAt).toBe('2026-12-08 10:01:00')
+  })
+
+  it('moves the session to the top after sending a message', async () => {
+    stubSequence(ok(askResult))
+    const store = useChatSessionsStore()
+    store.current = session
+    store.sessions = [
+      { ...session, id: 9, title: '另一个会话' },
+      session,
+      { ...session, id: 11, title: '再一个会话' },
+    ]
+
+    await store.ask('报销标准？')
+
+    expect(store.sessions.map((item) => item.id)).toEqual([7, 9, 11])
+    expect(store.sessions[0].title).toBe('报销标准？')
   })
 
   it('refuses an empty question without calling the API', async () => {

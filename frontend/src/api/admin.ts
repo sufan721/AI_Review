@@ -1,4 +1,4 @@
-import { del, patch, post, put, request } from './request'
+import { del, getToken, patch, post, put, request } from './request'
 import { buildLogQuery } from '../utils/logs'
 import type { LogQueryParams } from '../utils/logs'
 import type {
@@ -12,7 +12,8 @@ import type {
   LogPage,
   ModelConfig,
   ModelTestResult,
-  TextModel,
+  SttModel,
+  TtsModel,
 } from '../types/admin'
 
 function segment(value: string): string {
@@ -41,9 +42,39 @@ export const instanceSettingApi = {
     put<ModelConfig>('/api/instance/settings/model', payload),
   testModel: (kind: 'EMBEDDING' | 'TEXT') =>
     post<ModelTestResult>('/api/instance/settings/model/test', { kind }),
-  textModels: () => request<TextModel[]>('/api/instance/settings/text-models'),
-  updateTextModels: (payload: TextModel[]) =>
-    put<TextModel[]>('/api/instance/settings/text-models', payload),
+  /** TTS 试听：按提交的（可未保存）配置合成固定文本，返回音频 Blob。 */
+  testTts: async (model: TtsModel): Promise<Blob> => {
+    const token = getToken()
+    const response = await fetch('/api/instance/settings/tts/test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify(model),
+    })
+    if (!response.ok) {
+      const text = await response.text()
+      try {
+        const body = JSON.parse(text) as { message?: string }
+        throw new Error(body.message ?? 'TTS 模型测试失败')
+      } catch (caught) {
+        if (caught instanceof SyntaxError) throw new Error('TTS 模型测试失败')
+        throw caught
+      }
+    }
+    const contentType = response.headers.get('Content-Type') ?? ''
+    if (!contentType.toLowerCase().startsWith('audio/')) {
+      throw new Error('TTS 模型返回了非音频内容')
+    }
+    return response.blob()
+  },
+  ttsModels: () => request<TtsModel[]>('/api/instance/settings/tts-models'),
+  updateTtsModels: (payload: TtsModel[]) =>
+    put<TtsModel[]>('/api/instance/settings/tts-models', payload),
+  sttModels: () => request<SttModel[]>('/api/instance/settings/stt-models'),
+  updateSttModels: (payload: SttModel[]) =>
+    put<SttModel[]>('/api/instance/settings/stt-models', payload),
 }
 
 /** 实例级匿名状态（首次注册引导）。 */

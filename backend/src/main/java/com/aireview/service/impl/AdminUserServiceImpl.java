@@ -5,6 +5,7 @@ import com.aireview.common.ResultCode;
 import com.aireview.entity.User;
 import com.aireview.mapper.UserMapper;
 import com.aireview.security.PermissionService;
+import com.aireview.security.SessionStateService;
 import com.aireview.service.AdminUserService;
 import com.aireview.util.UserContext;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -32,12 +33,14 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final UserMapper userMapper;
     private final PermissionService permissionService;
     private final PasswordEncoder passwordEncoder;
+    private final SessionStateService sessionStates;
 
     public AdminUserServiceImpl(UserMapper userMapper, PermissionService permissionService,
-        PasswordEncoder passwordEncoder) {
+        PasswordEncoder passwordEncoder, SessionStateService sessionStates) {
         this.userMapper = userMapper;
         this.permissionService = permissionService;
         this.passwordEncoder = passwordEncoder;
+        this.sessionStates = sessionStates;
     }
 
     @Override
@@ -60,6 +63,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new BusinessException(ResultCode.USERNAME_TAKEN.code(), "用户名已被占用");
         }
         userMapper.bindRole(user.getId(), USER_ROLE);
+        sessionStates.invalidateAfterCommit(user.getId());
         return user.getId();
     }
 
@@ -68,7 +72,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     public void grantAdmin(Long userId) {
         ensureUserExists(userId);
         userMapper.grantAdminRole(userId);
-        // 授权不需要踢旧会话：升级权限应即时生效，旧 JWT 在下次请求时 roles() 已包含 ADMIN
+        // 授权升级须清缓存：角色已进会话缓存，不清则新权限要等 TTL 到期才生效
+        sessionStates.invalidateAfterCommit(userId);
     }
 
     @Override
@@ -83,6 +88,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         userMapper.revokeAdminRole(userId);
         // 撤销权限后踢掉旧会话，避免旧 JWT 在权限缓存窗口内仍带 ADMIN
         userMapper.bumpTokenVersion(userId);
+        sessionStates.invalidateAfterCommit(userId);
     }
 
     @Override
@@ -100,6 +106,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         userMapper.updateStatus(userId, status);
         // 状态变更后踢旧会话：禁用用户的旧 JWT 不应再可用
         userMapper.bumpTokenVersion(userId);
+        sessionStates.invalidateAfterCommit(userId);
     }
 
     @Override
@@ -114,6 +121,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         // 先 bump token_version，再删用户；即便外键级联残留会话，tv 也不匹配
         userMapper.bumpTokenVersion(userId);
         userMapper.deleteById(userId);
+        sessionStates.invalidateAfterCommit(userId);
     }
 
     @Override
@@ -124,6 +132,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         guardSelf(userId, "改密码", "请前往个人资料页修改");
         // 管理员重置密码不校验旧密码；写入新哈希并自增 token_version，旧会话立即失效
         userMapper.updatePasswordAndBumpVersion(userId, passwordEncoder.encode(newPassword));
+        sessionStates.invalidateAfterCommit(userId);
     }
 
     @Override
@@ -146,6 +155,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         userMapper.updateById(update);
         // 用户名变更后踢旧会话：旧 JWT 仍可用但语义已不一致，强制重新登录
         userMapper.bumpTokenVersion(userId);
+        sessionStates.invalidateAfterCommit(userId);
     }
 
     private void ensureUserExists(Long userId) {

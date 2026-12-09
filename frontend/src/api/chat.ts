@@ -29,11 +29,18 @@ export const chatApi = {
   /** 兼容旧客户端。 */
   askRag: (id: number, payload: AskRagPayload) =>
     post<AskResult>(`/api/rag/sessions/${id}/messages`, payload),
-  /** 问答页可选文本模型列表（脱敏）。 */
-  models: () => request<ChatModelOption[]>('/api/chat/models'),
-  /** 增强提示词：按选定模型改写用户输入。 */
+  /** 问答页 chat 模型列表（脱敏）：由后端调用远端 API 的 /models 实时返回；refresh 跳过缓存。 */
+  models: (refresh = false) =>
+    request<ChatModelOption[]>(`/api/chat/models${refresh ? '?refresh=true' : ''}`),
+  /** 增强提示词：按 chat 模型改写用户输入。 */
   enhancePrompt: (question: string, modelId?: string | null) =>
     post<{ enhanced: string }>('/api/chat/enhance-prompt', { question, modelId }),
+  /** 增加上下文：调大提问时带入的历史轮数。 */
+  increaseContext: (id: number) =>
+    post<ChatSession>(`/api/chat/sessions/${id}/context/increase`, {}),
+  /** 压缩上下文：把历史对话交给模型摘要，可选指定模型。 */
+  compressContext: (id: number, modelId?: string | null) =>
+    post<ChatSession>(`/api/chat/sessions/${id}/context/compress`, { modelId }),
   /** 语音转文字：上传浏览器录音，返回识别出的文本。 */
   transcribe: (audio: Blob, filename: string) => {
     const form = new FormData()
