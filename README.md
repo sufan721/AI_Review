@@ -107,7 +107,7 @@ docs/                             # 文档、SQL 脚本
 
 1. **把后端的 Maven 工程导入进来**：右键 `backend/pom.xml` → `Add as Maven Project`（根目录的 `.idea` 里没有 Maven 工程记录，不导入的话模块上没有任何依赖库，Spring 相关的类全部标红、启动必然失败）。首次同步会解析依赖，之后都走 `~/.m2` 缓存。
 2. 确认已安装 JDK 17，并在 `File → Project Structure → Project` 里把 SDK 设为 JDK 17（`backend/pom.xml` 里 `<java.version>` 是 17）。
-3. 确认 Docker Desktop 已启动（一键启动会自动拉起 MySQL/Redis/Milvus 等容器，并利用 MySQL 的 initdb 机制自动建表，无需手动执行建表脚本）。
+3. 确认 Docker Desktop 已启动（一键启动会自动拉起 MySQL/Redis/Milvus 等容器，并利用 MySQL 的 initdb 机制自动建表，无需手动执行建表脚本）。注意 `initdb` **只在数据卷为空的首次启动执行**：老实例升级代码后新增的表/列不会自动同步，需按下方「已有实例升级」补一次。
 4. 前端依赖：若 `frontend/node_modules` 不存在，先在 `frontend` 目录执行 `npm install`。
 
 之后日常开发直接点 **Start All (前后端一键启动)** 即可。启动完成后访问：
@@ -126,7 +126,7 @@ docs/                             # 文档、SQL 脚本
 bash deploy/preflight.sh
 ```
 
-脚本会：检查 MySQL / Redis / Milvus / Elasticsearch 与前后端是否就绪；基础设施没起来会自动 `docker compose up -d` 并等待健康；核对 ES 索引文档数与 MySQL 笔记数是否一致；最后输出 `✅ 自检通过` 或具体到某一项的 `[FAIL]`。
+脚本会：检查 MySQL / Redis / Milvus / Elasticsearch 与前后端是否就绪；基础设施没起来会自动 `docker compose up -d` 并等待健康；**用 `schema.sql` 对账数据库表结构，自动补齐缺失的表与列（幂等）**；核对 ES 索引文档数与 MySQL 笔记数是否一致；最后输出 `✅ 自检通过` 或具体到某一项的 `[FAIL]`。
 
 > Elasticsearch 已配置 `restart: unless-stopped`：进程崩溃或 Docker Desktop 重启后会自动拉起（实测 JVM 被杀后 20s 内恢复健康）。注意 `docker stop` / `docker kill` 属于手动停止，不会自动重启，这是 Docker 的设计，不是故障。
 
@@ -153,6 +153,29 @@ DASHBOARD_CACHE_TTL_SECONDS=15        # 大屏缓存 TTL
 建表脚本：`docs/sql/migrations/006_add_token_usage.sql`（已并入 `schema.sql`）。
 
 > 大屏只统计**真实调用**：没有预置演示数据，`token_usage` 只由实际问答/测试产生。刚部署时曲线为空属于正常——去「问答」提几个问题、或在后台点一次「测试连通性」，数据立刻出现在大屏上（实时刷新默认 30 秒）。
+
+### 已有实例升级（老数据卷补表 / 补列）
+
+MySQL 的 `initdb` 只在数据卷为空的首次启动执行；之后 `schema.sql` 新增的表或列不会自动同步到已有实例，代码升级后页面就会报「服务器内部错误」：
+
+| 症状 | 缺失对象 | 修复脚本 |
+| --- | --- | --- |
+| 数字大屏 500：`Table 'memo.token_usage' doesn't exist` | `token_usage` 表 | `docs/sql/migrations/006_add_token_usage.sql` |
+| 问答页 500：`Unknown column 'first_message_at' in 'field list'` | `chat_session.first_message_at` / `context_turns` / `context_summary` | `docs/sql/migrations/007_add_chat_session_context.sql` |
+
+升级后跑一次 `bash deploy/preflight.sh` 即可：它按 `schema.sql` 对账，缺表导入 `schema.sql`、缺列执行 006/007 迁移（均幂等，不动已有数据），仍有差异会打印缺失清单。手动修复等价命令：
+
+```bash
+# 1) 补缺失的表（CREATE TABLE IF NOT EXISTS，幂等）
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env cp docs/sql/schema.sql mysql:/tmp/schema.sql
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" < /tmp/schema.sql'
+
+# 2) 补缺失的列（CREATE TABLE IF NOT EXISTS 不会给已存在的表加列，必须跑迁移）
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env cp docs/sql/migrations/007_add_chat_session_context.sql mysql:/tmp/007.sql
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" memo < /tmp/007.sql'
+```
+
+> 约定：`schema.sql` 是全新库的唯一建表来源；**新增列时必须同步在 `docs/sql/migrations/` 提供幂等迁移脚本**，否则老实例升级后相关接口会报 500「服务器内部错误」。
 
 ### 手动启动（宿主机运行前后端）
 
