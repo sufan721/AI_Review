@@ -4,6 +4,7 @@ import { messageApi } from '../api/message'
 import { useAuthStore } from '../stores/auth'
 import { useMessagesStore } from '../stores/messages'
 import UserAvatar from '../components/chat/UserAvatar.vue'
+import { formatBeijingTime } from '../utils/dateTime'
 import type { UserBrief } from '../types/message'
 
 const store = useMessagesStore()
@@ -159,13 +160,10 @@ function displayLabel(user: UserBrief): string {
   return value.trim() || '用户'
 }
 
+/** 与后端时间口径一致：先看北京时间再取 HH:mm，避免浏览器时区造成偏移。 */
 function formatTime(value: string): string {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const h = String(date.getHours()).padStart(2, '0')
-  const m = String(date.getMinutes()).padStart(2, '0')
-  return `${h}:${m}`
+  const full = formatBeijingTime(value)
+  return full.length >= 16 ? full.slice(11, 16) : ''
 }
 </script>
 
@@ -246,7 +244,10 @@ function formatTime(value: string): string {
               class="msg-row"
               :class="msg.senderId === currentUserId ? 'mine' : 'theirs'"
             >
-              <div class="bubble">{{ msg.content }}</div>
+              <div class="msg-content">
+                <div class="bubble">{{ msg.content }}</div>
+                <time class="msg-time" :datetime="msg.createdAt">{{ formatTime(msg.createdAt) }}</time>
+              </div>
             </div>
           </div>
           <footer class="composer">
@@ -447,14 +448,27 @@ function formatTime(value: string): string {
 .msg-row.theirs {
   justify-content: flex-start;
 }
-.bubble {
+.msg-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   max-width: 70%;
+}
+.bubble {
   padding: 8px 12px;
   border-radius: var(--radius);
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.5;
   font-size: 14px;
+}
+.msg-time {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-subtle);
+}
+.mine .msg-time {
+  text-align: right;
 }
 .mine .bubble {
   background: var(--accent);

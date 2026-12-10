@@ -16,6 +16,9 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
   const loading = ref(false)
   const asking = ref(false)
   const error = ref('')
+  /** 流式问答的代次与取消句柄：切换会话时让在途回调失效并中断连接。 */
+  let streamSeq = 0
+  let activeAbort: (() => void) | null = null
 
   const currentId = computed(() => current.value?.id ?? null)
 
@@ -47,7 +50,16 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
   }
 
   /** 选中并加载一个会话；无 id 时清空当前对话区。 */
+  /** 取消在途的流式回答，避免旧会话的 delta 落到新会话里。 */
+  function cancelStream(): void {
+    streamSeq += 1
+    activeAbort?.()
+    activeAbort = null
+    asking.value = false
+  }
+
   async function select(id: number | null): Promise<void> {
+    cancelStream()
     error.value = ''
     if (id === null) {
       current.value = null
@@ -183,7 +195,81 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
     }
   }
 
+  /**
+   * 流式提问：用户消息与 AI 占位立即上屏，AI 正文按 delta 逐段渲染，
+   * done 时用服务端落库的消息替换占位；切会话会取消在途流。
+   */
+  function askStream(question: string, modelId?: string | null): Promise<void> {
+    const text = question.trim()
+    if (text === '') return Promise.reject(new Error('请输入问题'))
+    if (current.value === null) return Promise.reject(new Error('请先选择或新建会话'))
+
+    cancelStream()
+    const seq = streamSeq
+    const sessionId = current.value.id
+    const stamp = new Date().toISOString()
+    const tempUser: ChatMessage = {
+      id: -Date.now(), role: 'user', content: text, createdAt: stamp,
+    }
+    const tempAssistant: ChatMessage = {
+      id: -Date.now() - 1, role: 'assistant', content: '', createdAt: stamp, streaming: true,
+    }
+    messages.value = [...messages.value, tempUser, tempAssistant]
+    asking.value = true
+    error.value = ''
+
+    const base = isScopeEmpty(scope.value)
+      ? { question: text }
+      : { question: text, selectedScope: scope.value }
+    const payload = modelId ? { ...base, modelId } : base
+
+    return new Promise<void>((resolve, reject) => {
+      const patch = (id: number, updater: (message: ChatMessage) => ChatMessage): void => {
+        messages.value = messages.value.map((message) => (message.id === id ? updater(message) : message))
+      }
+      activeAbort = chatApi.askStream(sessionId, payload, (event) => {
+        if (seq !== streamSeq) return
+        switch (event.type) {
+          case 'user':
+            patch(tempUser.id, () => event.message)
+            break
+          case 'citations':
+            patch(tempAssistant.id, (message) => ({ ...message, citations: event.citations }))
+            break
+          case 'delta':
+            patch(tempAssistant.id, (message) => ({
+              ...message,
+              content: message.content + event.delta,
+            }))
+            break
+          case 'done': {
+            const done = event.result
+            messages.value = messages.value.map((message) => {
+              if (message.id === tempUser.id || message.id === done.userMessage.id) return done.userMessage
+              if (message.id === tempAssistant.id) return done.assistantMessage
+              return message
+            })
+            current.value = done.session
+            sessions.value = [done.session, ...sessions.value.filter((item) => item.id !== done.session.id)]
+            asking.value = false
+            activeAbort = null
+            resolve()
+            break
+          }
+          case 'error':
+            error.value = event.message
+            messages.value = messages.value.filter((message) => message.id !== tempAssistant.id)
+            asking.value = false
+            activeAbort = null
+            reject(new Error(event.message))
+            break
+        }
+      })
+    })
+  }
+
   function reset(): void {
+    cancelStream()
     sessions.value = []
     current.value = null
     messages.value = []
@@ -212,6 +298,7 @@ export const useChatSessionsStore = defineStore('chatSessions', () => {
     increaseContext,
     compressContext,
     ask,
+    askStream,
     reset,
   }
 })

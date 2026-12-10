@@ -196,4 +196,56 @@ describe('chatSessions store', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ selectedScope: { knowledgeBaseId: 3 } })
     expect(store.scope).toEqual({ knowledgeBaseId: 3 })
   })
+
+  it('renders AI deltas before done and replaces the placeholder with saved messages', async () => {
+    let push!: (chunk: string) => void
+    let close!: () => void
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encoder = new TextEncoder()
+        push = (chunk) => controller.enqueue(encoder.encode(chunk))
+        close = () => controller.close()
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })))
+    const store = useChatSessionsStore()
+    store.current = session
+
+    const pending = store.askStream('报销标准？')
+    // Promise 还没结束，两条占位消息已经上屏
+    expect(store.messages).toHaveLength(2)
+    expect(store.messages[0].role).toBe('user')
+    expect(store.messages[1].streaming).toBe(true)
+
+    push(`event: user\ndata: ${JSON.stringify(userMessage)}\n\n`)
+    push('event: delta\ndata: "根据资料"\n\n')
+    await vi.waitFor(() => expect(store.messages[1].content).toBe('根据资料'))
+    push('event: delta\ndata: "，报销标准是…"\n\n')
+    await vi.waitFor(() => expect(store.messages[1].content).toBe('根据资料，报销标准是…'))
+    push(`event: done\ndata: ${JSON.stringify(askResult)}\n\n`)
+    close()
+    await pending
+
+    expect(store.messages).toHaveLength(2)
+    expect(store.messages[0].id).toBe(userMessage.id)
+    expect(store.messages[1].id).toBe(assistantMessage.id)
+    // done 用服务端落库的完整消息替换流式占位
+    expect(store.messages[1].content).toBe(assistantMessage.content)
+    expect(store.messages[1].streaming).toBeUndefined()
+    expect(store.current?.title).toBe('报销标准？')
+    expect(store.asking).toBe(false)
+  })
+
+  it('drops the streaming placeholder when the stream reports an error', async () => {
+    const stream = 'event: error\ndata: {"message":"AI 服务暂时不可用"}\n\n'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream, { status: 200 })))
+    const store = useChatSessionsStore()
+    store.current = session
+
+    await expect(store.askStream('你好')).rejects.toThrow('AI 服务暂时不可用')
+
+    expect(store.messages).toHaveLength(1)
+    expect(store.messages[0].role).toBe('user')
+    expect(store.asking).toBe(false)
+  })
 })

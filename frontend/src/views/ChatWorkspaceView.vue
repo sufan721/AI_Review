@@ -161,10 +161,12 @@ async function onScopeChange(next: SelectedScope): Promise<void> {
 
 async function ask(text: string): Promise<void> {
   askError.value = ''
+  // 点击发送立刻清空：用户消息立即上屏，输入框马上可继续输入
+  question.value = ''
   try {
-    await store.ask(text, modelId.value)
-    question.value = ''
+    await store.askStream(text, modelId.value)
   } catch (caught) {
+    question.value = text
     askError.value = caught instanceof Error ? caught.message : '提问失败'
   }
 }

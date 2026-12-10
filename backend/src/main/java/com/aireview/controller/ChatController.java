@@ -9,8 +9,10 @@ import com.aireview.dto.ChatSessionVO;
 import com.aireview.dto.CreateChatSessionRequest;
 import com.aireview.dto.UpdateChatSessionRequest;
 import com.aireview.service.ChatService;
+import com.aireview.util.UserContext;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /** 问答会话：普通聊天与知识库问答共用。所有登录用户可用。 */
 @RestController
@@ -63,6 +66,19 @@ public class ChatController {
     public Result<AskResultVO> ask(@PathVariable Long id,
         @Valid @RequestBody AskMessageRequest request) {
         return Result.ok(chatService.ask(id, request));
+    }
+
+    /**
+     * 流式提问：SSE 依次推送 user（用户消息）、citations（引用）、delta（正文片段）、
+     * done（完整消息与会话）或 error。用户消息即时上屏，AI 正文一段段渲染。
+     */
+    @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter askStream(@PathVariable Long id,
+        @Valid @RequestBody AskMessageRequest request) {
+        Long userId = UserContext.require();
+        SseEmitter emitter = new SseEmitter(5 * 60 * 1000L);
+        chatService.askStream(id, request, userId, emitter);
+        return emitter;
     }
 
     /** 兼容旧客户端：普通聊天提问。 */

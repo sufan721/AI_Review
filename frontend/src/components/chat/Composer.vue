@@ -392,7 +392,7 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
 }
 
-/* 输入框整体做成一张卡片，按钮组叠在框内、垂直居中靠右 */
+/* 输入框整体做成一张卡片，按钮组固定在框内底部靠右 */
 .composer__box {
   position: relative;
   border: 1px solid var(--border);
@@ -412,8 +412,8 @@ onBeforeUnmount(() => {
   resize: vertical;
   /* 默认给 5 行左右的输入空间，用户仍可继续向下拖拽拉高 */
   min-height: 160px;
-  /* 右侧留出模型下拉、功能图标与发送按钮组宽度，避免文字被遮挡 */
-  padding: var(--space-3) 300px var(--space-3) var(--space-4);
+  /* 底部留出按钮组高度，避免输入文字被压住；按钮统一在最后一行 */
+  padding: var(--space-3) var(--space-4) 52px;
   border: 0;
   border-radius: var(--radius-lg);
   background: transparent;
@@ -427,12 +427,11 @@ onBeforeUnmount(() => {
   color: var(--fg-subtle);
 }
 
-/* 绝对定位到输入框内右侧，垂直居中，横向依次排列 */
+/* 绝对定位到输入框内底部右侧，横向依次排列 */
 .composer__bar {
   position: absolute;
   right: var(--space-3);
-  top: 50%;
-  transform: translateY(-50%);
+  bottom: var(--space-3);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -677,21 +676,18 @@ onBeforeUnmount(() => {
   to { transform: rotate(360deg); }
 }
 
-/* 宽度不足时把按钮组收到底部，避免模型下拉挤压输入文字。 */
+/* 宽度不足时收紧底部按钮组间距，避免模型下拉挤压输入文字。 */
 @media (max-width: 1100px) {
   .composer__bar {
-    top: auto;
     right: var(--space-2);
     bottom: var(--space-2);
-    transform: none;
   }
   .composer__tools {
     max-width: calc(100% - 48px);
   }
   .composer__input {
-    /* 窄屏时按钮组移到底部，额外留出 48px 避免压住输入文字 */
     min-height: 176px;
-    padding: var(--space-3) var(--space-4) 48px;
+    padding: var(--space-3) var(--space-4) 52px;
   }
 }
 

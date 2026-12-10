@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { messageApi } from '../api/message'
 import { getToken } from '../api/request'
+import { useAuthStore } from './auth'
 import type { Conversation, Message, MessageEvent } from '../types/message'
 
 export const useMessagesStore = defineStore('messages', () => {
@@ -28,17 +29,34 @@ export const useMessagesStore = defineStore('messages', () => {
 
   async function startConversation(userId: number): Promise<number> {
     const conv = await messageApi.createConversation(userId)
-    await fetchConversations()
+    // 直接把返回的会话插进列表：少一次列表请求，点搜索结果立刻能看到新会话
+    const index = conversations.value.findIndex((item) => item.id === conv.id)
+    if (index >= 0) conversations.value.splice(index, 1, conv)
+    else conversations.value.unshift(conv)
     return conv.id
   }
 
   async function send(content: string): Promise<void> {
-    if (activeId.value === null) return
+    const conversationId = activeId.value
+    if (conversationId === null) return
+    // 乐观上屏：点击发送立刻出现消息，不等服务端返回
+    const tempId = -Date.now()
+    const optimistic: Message = {
+      id: tempId,
+      conversationId,
+      senderId: useAuthStore().user?.id ?? -1,
+      content,
+      createdAt: new Date().toISOString(),
+    }
+    messages.value.push(optimistic)
     sending.value = true
     try {
-      const msg = await messageApi.send(activeId.value, content)
-      messages.value.push(msg)
+      const saved = await messageApi.send(conversationId, content)
+      messages.value = messages.value.map((item) => (item.id === tempId ? saved : item))
       await fetchConversations()
+    } catch (caught) {
+      messages.value = messages.value.filter((item) => item.id !== tempId)
+      throw caught
     } finally {
       sending.value = false
     }

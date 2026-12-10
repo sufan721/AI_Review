@@ -23,6 +23,7 @@ import com.aireview.entity.Document;
 import com.aireview.entity.Note;
 import com.aireview.index.IndexingException;
 import com.aireview.index.ModelClientProvider;
+import com.aireview.index.QwenTextModelClient;
 import com.aireview.index.QwenTextModelClient.Message;
 import com.aireview.index.ResourceType;
 import com.aireview.index.VectorHit;

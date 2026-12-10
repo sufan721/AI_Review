@@ -10,8 +10,8 @@ const props = defineProps<{ message: ChatMessage }>()
 const auth = useAuthStore()
 
 const isUser = computed(() => props.message.role === 'user')
-// AI 头像占位图放在 public/avatars/ai.svg，画好后替换同名文件即可
-const aiAvatar = '/avatars/ai.svg'
+// AI 聊天头像：暖黄光晕中的渐变字母 A（public/avatars/ai-warm.png）
+const aiAvatar = '/avatars/ai-warm.png'
 const userAvatar = computed(() => auth.user?.avatarUrl ?? '')
 const userInitial = computed(() => {
   const name = auth.user?.nickname || auth.user?.username || '我'
@@ -29,7 +29,11 @@ const userInitial = computed(() => {
     <div class="bubble__content">
       <div class="bubble__body">
         <p v-if="isUser" class="plain">{{ message.content }}</p>
-        <MarkdownRenderer v-else :content="message.content" />
+        <p v-else-if="message.streaming && message.content === ''" class="streaming-hint">正在生成…</p>
+        <template v-else-if="!isUser">
+          <MarkdownRenderer :content="message.content" />
+          <span v-if="message.streaming" class="streaming-caret" aria-hidden="true">▍</span>
+        </template>
         <div v-if="!isUser && message.citations?.length" class="citations">
           <p class="citations__title">引用</p>
           <CitationCard v-for="citation in message.citations" :key="citation.chunkId" :citation="citation" />
@@ -75,6 +79,17 @@ const userInitial = computed(() => {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.streaming-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+/* 静态光标：只标识「仍在生成」，不做闪烁动画 */
+.streaming-caret {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--accent);
 }
 .bubble__time {
   display: block;

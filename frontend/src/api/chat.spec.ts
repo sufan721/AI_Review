@@ -135,4 +135,31 @@ describe('chatApi', () => {
       selectedScope,
     })
   })
+
+  it('parses streamed user, delta and done events in order', async () => {
+    const stream = [
+      'event: user\ndata: {"id":1,"role":"user","content":"你好","createdAt":"2026-12-10 20:00:00"}\n\n',
+      'event: delta\ndata: "你好"\n\n',
+      'event: delta\ndata: "，世界"\n\n',
+      'event: done\ndata: {"userMessage":{"id":1,"role":"user","content":"你好","createdAt":"2026-12-10 20:00:00"},"assistantMessage":{"id":2,"role":"assistant","content":"你好，世界","createdAt":"2026-12-10 20:00:01"},"session":{"id":7,"mode":"chat","title":"新会话","createdAt":"","updatedAt":"","firstMessageAt":null,"contextTurns":3,"contextSummary":null}}\n\n',
+    ].join('')
+    const fetchMock = vi.fn().mockResolvedValue(new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const received: string[] = []
+    const finished = new Promise<void>((resolve) => {
+      chatApi.askStream(7, { question: '你好' }, (event) => {
+        received.push(event.type === 'delta' ? `delta:${event.delta}` : event.type)
+        if (event.type === 'done' || event.type === 'error') resolve()
+      })
+    })
+    await finished
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/sessions/7/messages/stream')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ question: '你好' })
+    expect(received).toEqual(['user', 'delta:你好', 'delta:，世界', 'done'])
+  })
 })

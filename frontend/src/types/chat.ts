@@ -29,6 +29,8 @@ export type ChatMessage = {
   content: string
   createdAt: string
   citations?: Citation[]
+  /** 流式生成中的临时消息：正文逐段追加，结束后由服务端消息替换。 */
+  streaming?: boolean
 }
 
 export type ChatSession = {
@@ -81,3 +83,11 @@ export type AskResult = {
   assistantMessage: ChatMessage
   session: ChatSession
 }
+
+/** 流式提问的服务端推送：用户消息即时到达，AI 正文按 delta 分段到达。 */
+export type AskStreamEvent =
+  | { type: 'user'; message: ChatMessage }
+  | { type: 'citations'; citations: Citation[] }
+  | { type: 'delta'; delta: string }
+  | { type: 'done'; result: AskResult }
+  | { type: 'error'; message: string }
