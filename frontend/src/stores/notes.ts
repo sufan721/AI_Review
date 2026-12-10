@@ -12,16 +12,20 @@ export const useNotesStore = defineStore('notes', () => {
   const query = ref<NoteQuery>({ ...DEFAULT_QUERY })
   const current = ref<Note | null>(null)
   const loading = ref(false)
+  // 快速来回切换筛选时，只认最后一次请求的结果，避免旧响应覆盖新列表
+  let listSeq = 0
 
   async function fetchList(changes: Partial<NoteQuery> = {}): Promise<void> {
     query.value = { ...query.value, ...changes }
+    const seq = ++listSeq
     loading.value = true
     try {
       const page = await noteApi.list(query.value)
+      if (seq !== listSeq) return
       list.value = page.records
       total.value = page.total
     } finally {
-      loading.value = false
+      if (seq === listSeq) loading.value = false
     }
   }
 

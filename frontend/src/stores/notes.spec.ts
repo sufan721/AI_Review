@@ -135,6 +135,26 @@ describe('notes store', () => {
     expect(notes.list).toEqual([summary])
   })
 
+  it('ignores stale responses from an earlier fetch', async () => {
+    let resolveFirst: (value: Response) => void = () => {}
+    const stale: NoteSummary = { ...summary, id: 1, title: '旧列表' }
+    const fresh: NoteSummary = { ...summary, id: 2, title: '新列表' }
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveFirst = resolve }))
+      .mockImplementationOnce(async () => jsonResponse(pageOf([fresh]))))
+
+    const notes = useNotesStore()
+    const first = notes.fetchList({ isArchived: false })
+    const second = notes.fetchList({ isArchived: true })
+    await second
+    // 先发后回的旧响应到达时不应覆盖最后一次请求的结果
+    resolveFirst(jsonResponse(pageOf([stale])))
+    await first
+
+    expect(notes.list).toEqual([fresh])
+    expect(notes.loading).toBe(false)
+  })
+
   it('drops local state on reset', async () => {
     stub(pageOf([summary], 1))
 

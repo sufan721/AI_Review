@@ -59,12 +59,20 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+const firstLoadDone = ref(false)
+
+onMounted(async () => {
+  await load()
+  firstLoadDone.value = true
+})
 
 async function changeScope(next: Scope): Promise<void> {
+  // 点当前已激活的 tab 不重复拉数据，避免无谓的加载态闪动
+  if (next === scope.value && selectedDate.value === null) return
   scope.value = next
   selectedDate.value = null
   await load()
+  firstLoadDone.value = true
 }
 
 async function submitSearch(): Promise<void> {
@@ -202,7 +210,7 @@ async function indexNote(id: number): Promise<void> {
 
         <p v-if="error !== ''" class="form-error">{{ error }}</p>
 
-        <p v-if="notes.loading" class="muted">加载中…</p>
+        <p v-if="!firstLoadDone && notes.loading" class="muted">加载中…</p>
 
         <p v-else-if="visibleNotes.length === 0" class="muted empty">
           {{
