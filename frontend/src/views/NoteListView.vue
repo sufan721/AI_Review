@@ -319,7 +319,9 @@ h1 {
 
 .search input {
   width: 220px;
-  padding: 6px 10px;
+  /* 与右侧「新建笔记」按钮、日期筛选标签同为 36px，保证同一行高度对齐 */
+  height: 36px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
