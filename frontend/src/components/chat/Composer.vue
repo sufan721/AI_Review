@@ -239,7 +239,7 @@ onBeforeUnmount(() => {
       <textarea
         :value="question"
         class="composer__input"
-        rows="3"
+        rows="5"
         :placeholder="placeholder"
         :disabled="disabled"
         @input="onInput"
@@ -410,7 +410,8 @@ onBeforeUnmount(() => {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
-  min-height: 88px;
+  /* 默认给 5 行左右的输入空间，用户仍可继续向下拖拽拉高 */
+  min-height: 160px;
   /* 右侧留出模型下拉、功能图标与发送按钮组宽度，避免文字被遮挡 */
   padding: var(--space-3) 300px var(--space-3) var(--space-4);
   border: 0;
@@ -688,7 +689,8 @@ onBeforeUnmount(() => {
     max-width: calc(100% - 48px);
   }
   .composer__input {
-    min-height: 112px;
+    /* 窄屏时按钮组移到底部，额外留出 48px 避免压住输入文字 */
+    min-height: 176px;
     padding: var(--space-3) var(--space-4) 48px;
   }
 }
