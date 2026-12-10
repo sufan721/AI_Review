@@ -3,7 +3,9 @@ export type UserBrief = {
   username: string
   nickname: string | null
   avatarUrl: string | null
-  displayName: string
+  // 后端 UserBriefVO.displayName() 不是 getter，不会被 Jackson 序列化；
+  // 展示名需由 nickname / username 自行兜底，因此这里声明为可选。
+  displayName?: string | null
 }
 
 export type Message = {
