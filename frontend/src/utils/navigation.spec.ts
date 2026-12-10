@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeNavTo, isNavActive } from './navigation'
+import { activeNavTo, chatNavTarget, isNavActive } from './navigation'
 
 const items = [
   { to: '/notes' },
@@ -45,5 +45,24 @@ describe('activeNavTo', () => {
   it('returns null for pages outside the main navigation', () => {
     expect(activeNavTo('/settings/profile', items)).toBeNull()
     expect(activeNavTo('/', items)).toBeNull()
+  })
+})
+
+describe('chatNavTarget', () => {
+  it('keeps the current conversation id so clicking 问答 is a no-op navigation', () => {
+    expect(chatNavTarget('/chats/11', '11')).toBe('/chats/11')
+    expect(chatNavTarget('/chats/11', 11)).toBe('/chats/11')
+    expect(chatNavTarget('/chats/11', ['11'])).toBe('/chats/11')
+  })
+
+  it('falls back to /chats when there is no id in the URL', () => {
+    expect(chatNavTarget('/chats', undefined)).toBe('/chats')
+    expect(chatNavTarget('/chats', '')).toBe('/chats')
+  })
+
+  it('returns /chats outside the chat module, including prefix lookalikes', () => {
+    expect(chatNavTarget('/notes', '11')).toBe('/chats')
+    expect(chatNavTarget('/chats-archive', '11')).toBe('/chats')
+    expect(chatNavTarget('/settings/profile', null)).toBe('/chats')
   })
 })

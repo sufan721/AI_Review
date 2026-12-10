@@ -19,3 +19,14 @@ export function isNavActive(path: string, to: string): boolean {
 export function activeNavTo(path: string, items: Pick<NavItem, 'to'>[]): string | null {
   return items.find((item) => isNavActive(path, item.to))?.to ?? null
 }
+
+/**
+ * 「问答」导航项的实际目标。问答路由是 /chats/:id?，页面总会把地址补成 /chats/:id；
+ * 若导航项写死 /chats，点当前所在模块会变成一次真实导航（/chats/11 → /chats →
+ * 再被问答页 replace 回来），白白重载会话导致界面闪一下。带上当前 id 才是同地址导航。
+ */
+export function chatNavTarget(path: string, id: unknown): string {
+  if (!isNavActive(path, '/chats')) return '/chats'
+  const raw = Array.isArray(id) ? id[0] : id
+  return raw === undefined || raw === null || raw === '' ? '/chats' : `/chats/${String(raw)}`
+}

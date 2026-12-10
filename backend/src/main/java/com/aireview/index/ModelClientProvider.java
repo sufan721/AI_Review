@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 
 /**
@@ -159,6 +160,21 @@ public class ModelClientProvider {
             target.model(), objectMapper).chat(systemPrompt, messages);
         tokenUsageRecorder.record(scene, target.model(), result.promptTokens(), result.completionTokens());
         return result.content();
+    }
+
+    /**
+     * 流式多轮对话：每生成一段就回调 {@code onDelta}，结束后按场景记账并返回完整正文。
+     * 模型选择、地址与密钥解析规则与非流式 {@link #chatWithMessages(String, List, String, String)}
+     * 完全一致，保证下拉选中的远端模型在流式问答里同样生效。
+     */
+    public QwenTextModelClient.Result chatWithMessagesStream(String systemPrompt,
+        List<QwenTextModelClient.Message> messages, String scene, String modelId,
+        Consumer<String> onDelta) {
+        ModelConfig.ModelTarget target = resolveTextTarget(modelId);
+        QwenTextModelClient.Result result = new QwenTextModelClient(target.baseUrl(), target.apiKey(),
+            target.model(), objectMapper).chatStream(systemPrompt, messages, onDelta);
+        tokenUsageRecorder.record(scene, target.model(), result.promptTokens(), result.completionTokens());
+        return result;
     }
 
     /**

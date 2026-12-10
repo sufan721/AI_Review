@@ -85,6 +85,16 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
 
     @Override
     public KnowledgeBaseAskResponse ask(Long knowledgeBaseId, KnowledgeBaseAskRequest request) {
+        Context context = prepare(knowledgeBaseId, request);
+        if (context.noHitAnswer() != null) {
+            return new KnowledgeBaseAskResponse(context.noHitAnswer(), List.of());
+        }
+        return new KnowledgeBaseAskResponse(
+            generate(context.messages(), context.systemPrompt(), request.modelId()), context.citations());
+    }
+
+    @Override
+    public Context prepare(Long knowledgeBaseId, KnowledgeBaseAskRequest request) {
         Long userId = UserContext.require();
         // 只有成员能提问：知识库在成员之间共享，非成员不可见也不可问。
         boolean member = memberMapper.selectCount(Wrappers.<KnowledgeBaseMember>lambdaQuery()
@@ -117,17 +127,28 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE, "检索服务暂时不可用，请稍后重试");
         }
         if (chunks.isEmpty()) {
-            return new KnowledgeBaseAskResponse("知识库资料中未找到与问题相关的信息。", List.of());
+            return new Context(List.of(), null, List.of(), "知识库资料中未找到与问题相关的信息。");
         }
 
-        String answer = generate(chunks, request.question(), request.modelId(),
-            request.history(), request.contextSummary());
         List<KnowledgeBaseCitation> citations = chunks.stream()
             .map(chunk -> new KnowledgeBaseCitation(
                 chunk.resource().type().name(), chunk.resource().id(), chunk.resource().name(),
                 snippet(chunk.hit().content())))
             .toList();
-        return new KnowledgeBaseAskResponse(answer, citations);
+        StringBuilder contextText = new StringBuilder("以下是知识库中的相关资料片段：\n\n");
+        for (int i = 0; i < chunks.size(); i++) {
+            RetrievedChunk item = chunks.get(i);
+            contextText.append('[').append(i + 1).append("] 《").append(item.resource().name()).append("》\n")
+                .append(item.hit().content()).append('\n');
+        }
+        contextText.append("\n用户问题：").append(request.question()).append("\n\n请依据上述资料回答。");
+        List<Message> messages = new ArrayList<>();
+        if (request.contextSummary() != null && !request.contextSummary().isBlank()) {
+            messages.add(new Message("system", "以下是之前对话的摘要：\n" + request.contextSummary()));
+        }
+        if (request.history() != null) messages.addAll(request.history());
+        messages.add(new Message("user", contextText.toString()));
+        return new Context(messages, SYSTEM_PROMPT, citations, null);
     }
 
     private List<IndexedResource> collectIndexed(List<KnowledgeBaseResource> resources) {
@@ -255,27 +276,9 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
         return chunks.stream().limit(topK).toList();
     }
 
-    private String generate(List<RetrievedChunk> chunks, String question, String modelId,
-        List<Message> history, String contextSummary) {
-        StringBuilder context = new StringBuilder();
-        for (int i = 0; i < chunks.size(); i++) {
-            RetrievedChunk chunk = chunks.get(i);
-            context.append('[').append(i + 1).append("] 《").append(chunk.resource().name()).append("》\n")
-                .append(chunk.hit().content()).append('\n');
-        }
-        String userContent = "以下是知识库中的相关资料片段：\n\n" + context
-            + "\n用户问题：" + question + "\n\n请依据上述资料回答。";
-
-        List<Message> messages = new ArrayList<>();
-        if (contextSummary != null && !contextSummary.isBlank()) {
-            messages.add(new Message("system", "以下是之前对话的摘要：\n" + contextSummary));
-        }
-        if (history != null) {
-            messages.addAll(history);
-        }
-        messages.add(new Message("user", userContent));
+    private String generate(List<Message> messages, String systemPrompt, String modelId) {
         try {
-            return modelClientProvider.chatWithMessages(SYSTEM_PROMPT, messages,
+            return modelClientProvider.chatWithMessages(systemPrompt, messages,
                 ModelClientProvider.SCENE_RAG, modelId);
         } catch (IndexingException exception) {
             log.warn("文本模型调用失败: {}", exception.getMessage());

@@ -12,6 +12,7 @@ import com.aireview.dto.ChatMessagePageVO;
 import com.aireview.dto.ChatMessageVO;
 import com.aireview.dto.ChatSessionVO;
 import com.aireview.dto.CreateChatSessionRequest;
+import com.aireview.dto.KnowledgeBaseAskRequest;
 import com.aireview.dto.KnowledgeBaseAskResponse;
 import com.aireview.dto.KnowledgeBaseCitation;
 import com.aireview.dto.ScopedResource;
@@ -45,11 +46,15 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -261,6 +266,116 @@ public class ChatServiceImpl implements ChatService {
         return doAskRag(sessionId, request.question().trim(), request.selectedScope(), null);
     }
 
+    @Override
+    public void askStream(Long sessionId, AskMessageRequest request, Long userId, SseEmitter emitter) {
+        // 异步线程拿不到请求线程的 UserContext，显式带 userId 进去
+        CompletableFuture.runAsync(() -> {
+            UserContext.set(userId);
+            try {
+                doAskStream(sessionId, request, emitter);
+            } catch (BusinessException exception) {
+                emit(emitter, "error", Map.of("message", exception.getMessage()));
+            } catch (Exception exception) {
+                log.error("流式问答失败", exception);
+                emit(emitter, "error", Map.of("message", "AI 服务暂时不可用，请稍后重试"));
+            } finally {
+                UserContext.clear();
+                emitter.complete();
+            }
+        });
+    }
+
+    private void doAskStream(Long sessionId, AskMessageRequest request, SseEmitter emitter) {
+        String question = request.question() == null ? "" : request.question().trim();
+        if (question.isEmpty()) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "问题不能为空");
+        }
+        SelectedScope scope = request.selectedScope();
+        boolean hasScope = scope != null && scope.knowledgeBaseId() != null
+            || scope != null && scope.resourceIds() != null && !scope.resourceIds().isEmpty();
+        String modelId = request.modelId();
+
+        ChatSession session = loadSession(sessionId);
+        boolean firstMessage = isFirstMessage(sessionId);
+        List<Message> history = loadContextHistory(session);
+        ChatMessage userMessage = insertMessage(sessionId, ROLE_USER, question, null);
+        // 用户消息先落库先推送：前端不必等模型生成就能上屏
+        emit(emitter, "user", toMessageVO(userMessage));
+        if (firstMessage) {
+            applyFirstMessageMeta(session, userMessage, modelId);
+        }
+        session.setUpdatedAt(beijingNow());
+        sessionMapper.updateById(session);
+
+        String answer;
+        List<ChatCitation> citations = List.of();
+        if (hasScope && scope.knowledgeBaseId() != null) {
+            KnowledgeBaseAskService.Context context = knowledgeBaseAskService.prepare(
+                scope.knowledgeBaseId(),
+                new KnowledgeBaseAskRequest(question, modelId, history, session.getContextSummary()));
+            if (context.noHitAnswer() != null) {
+                answer = context.noHitAnswer();
+            } else {
+                citations = toChatCitations(context.citations());
+                emit(emitter, "citations", citations);
+                answer = streamAnswer(context.systemPrompt(), context.messages(),
+                    ModelClientProvider.SCENE_RAG, modelId, emitter);
+            }
+        } else if (hasScope) {
+            RagStreamContext context = prepareResources(scope.resourceIds(), question, modelId,
+                history, session.getContextSummary());
+            if (context.noHitAnswer() != null) {
+                answer = context.noHitAnswer();
+            } else {
+                citations = context.citations();
+                emit(emitter, "citations", citations);
+                answer = streamAnswer(context.systemPrompt(), context.messages(),
+                    ModelClientProvider.SCENE_RAG, modelId, emitter);
+            }
+        } else {
+            List<Message> messages = new ArrayList<>(history);
+            messages.add(new Message(ROLE_USER, question));
+            answer = streamAnswer(chatSystemPrompt(session), messages,
+                ModelClientProvider.SCENE_CHAT, modelId, emitter);
+        }
+
+        String citationsJson = citations.isEmpty() ? null : toJson(citations);
+        ChatMessage assistantMessage = insertMessage(sessionId, ROLE_ASSISTANT, answer, citationsJson);
+        emit(emitter, "done", new AskResultVO(toMessageVO(userMessage),
+            toMessageVO(assistantMessage), toSessionVO(session)));
+    }
+
+    /** 调用流式模型并把每段正文推给前端，返回累积后的完整回答供落库。 */
+    private String streamAnswer(String systemPrompt, List<Message> messages, String scene,
+        String modelId, SseEmitter emitter) {
+        try {
+            QwenTextModelClient.Result result = modelClientProvider.chatWithMessagesStream(
+                systemPrompt, messages, scene, modelId, delta -> emit(emitter, "delta", delta));
+            return result.content();
+        } catch (IndexingException exception) {
+            log.warn("流式文本模型调用失败: {}", exception.getMessage());
+            throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE,
+                exception.isConfigurationError() ? exception.getMessage() : "AI 服务暂时不可用，请稍后重试");
+        }
+    }
+
+    /** 客户端断开（切会话 / 刷新）时 send 会失败：忽略即可，回答仍照常落库，下次进入能看全。 */
+    private static void emit(SseEmitter emitter, String event, Object payload) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(payload, MediaType.APPLICATION_JSON));
+        } catch (Exception ignored) {
+            log.debug("流式问答客户端已断开，跳过事件 {}", event);
+        }
+    }
+
+    private List<ChatCitation> toChatCitations(List<KnowledgeBaseCitation> citations) {
+        return citations == null ? List.of() : citations.stream().map(this::toChatCitation).toList();
+    }
+
+    private record RagStreamContext(List<Message> messages, String systemPrompt,
+        List<ChatCitation> citations, String noHitAnswer) {
+    }
+
     private AskResultVO doAskChat(Long sessionId, String question, String modelId) {
         ChatSession session = loadSession(sessionId);
         boolean firstMessage = isFirstMessage(sessionId);
@@ -338,6 +453,13 @@ public class ChatServiceImpl implements ChatService {
     /** 指定本人资料范围：加载资料 → 嵌入问题 → 向量检索 → 生成回答。 */
     private RagAnswer answerByResources(List<ScopedResource> resources, String question, String modelId,
         List<Message> history, String contextSummary) {
+        return answerFromContext(prepareResources(resources, question, modelId, history, contextSummary),
+            modelId);
+    }
+
+    /** 资料范围检索与提示词拼装，流式与非流式共用；不调用文本模型。 */
+    private RagStreamContext prepareResources(List<ScopedResource> resources, String question,
+        String modelId, List<Message> history, String contextSummary) {
         Long userId = UserContext.require();
         List<Long> noteIds = new ArrayList<>();
         List<Long> documentIds = new ArrayList<>();
@@ -424,7 +546,7 @@ public class ChatServiceImpl implements ChatService {
         hits.sort(Comparator.comparingDouble((Hit h) -> h.hit().score()).reversed());
         List<Hit> top = hits.stream().limit(topK).toList();
         if (top.isEmpty()) {
-            return new RagAnswer("资料中未找到与问题相关的信息。", List.of());
+            return new RagStreamContext(List.of(), null, List.of(), "资料中未找到与问题相关的信息。");
         }
 
         StringBuilder context = new StringBuilder();
@@ -444,16 +566,24 @@ public class ChatServiceImpl implements ChatService {
         messages.add(new Message(ROLE_USER, userContent));
         String systemPrompt = SYSTEM_PROMPT
             + (contextSummary == null || contextSummary.isBlank() ? "" : "\n\n之前对话的摘要：" + contextSummary);
+        return new RagStreamContext(messages, systemPrompt, citations, null);
+    }
+
+    /** 非流式 RAG：把已检索好的上下文交给同步模型调用；流式路径直接走 streamAnswer。 */
+    private RagAnswer answerFromContext(RagStreamContext context, String modelId) {
+        if (context.noHitAnswer() != null) {
+            return new RagAnswer(context.noHitAnswer(), List.of());
+        }
         String answer;
         try {
-            answer = modelClientProvider.chatWithMessages(systemPrompt, messages,
+            answer = modelClientProvider.chatWithMessages(context.systemPrompt(), context.messages(),
                 ModelClientProvider.SCENE_RAG, modelId);
         } catch (IndexingException exception) {
             log.warn("文本模型调用失败: {}", exception.getMessage());
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE,
                 exception.isConfigurationError() ? exception.getMessage() : "AI 服务暂时不可用，请稍后重试");
         }
-        return new RagAnswer(answer, citations);
+        return new RagAnswer(answer, context.citations());
     }
 
     /**

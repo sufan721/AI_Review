@@ -9,6 +9,7 @@ import com.aireview.dto.ChatSessionVO;
 import com.aireview.dto.CreateChatSessionRequest;
 import com.aireview.dto.UpdateChatSessionRequest;
 import java.util.List;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /** 问答会话与提问。所有登录用户均可使用，会话按 user_id 隔离。 */
 public interface ChatService {
@@ -27,6 +28,12 @@ public interface ChatService {
 
     /** 统一提问入口：有范围走 RAG，无范围走普通聊天。 */
     AskResultVO ask(Long sessionId, AskMessageRequest request);
+
+    /**
+     * 流式提问：用户消息先落库并立即推送，AI 正文逐段推送，结束后再落库并推送 done。
+     * userId 显式传入：异步线程拿不到请求线程的 UserContext。
+     */
+    void askStream(Long sessionId, AskMessageRequest request, Long userId, SseEmitter emitter);
 
     /** 兼容旧接口：普通聊天提问。 */
     AskResultVO askChat(Long sessionId, AskQuestionRequest request);

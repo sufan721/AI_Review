@@ -5,9 +5,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -150,19 +157,7 @@ public class QwenTextModelClient {
      * 用于把会话上下文按 OpenAI 兼容的 messages 数组交给模型。
      */
     public Result chat(String systemPrompt, List<Message> messages) {
-        ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", model);
-        ArrayNode messageNodes = body.putArray("messages");
-        if (systemPrompt != null && !systemPrompt.isBlank()) {
-            ObjectNode systemMessage = messageNodes.addObject();
-            systemMessage.put("role", "system");
-            systemMessage.put("content", systemPrompt);
-        }
-        for (Message message : messages) {
-            ObjectNode node = messageNodes.addObject();
-            node.put("role", message.role());
-            node.put("content", message.content());
-        }
+        ObjectNode body = buildMessagesBody(systemPrompt, messages);
 
         JsonNode response;
         try {
@@ -190,6 +185,107 @@ public class QwenTextModelClient {
         return new Result(contentNode.asText(),
             usage.path("prompt_tokens").asInt(0),
             usage.path("completion_tokens").asInt(0));
+    }
+
+    /** 构造 OpenAI 兼容的 messages 请求体，流式与非流式共用。 */
+    private ObjectNode buildMessagesBody(String systemPrompt, List<Message> messages) {
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", model);
+        ArrayNode messageNodes = body.putArray("messages");
+        if (systemPrompt != null && !systemPrompt.isBlank()) {
+            ObjectNode systemMessage = messageNodes.addObject();
+            systemMessage.put("role", "system");
+            systemMessage.put("content", systemPrompt);
+        }
+        for (Message message : messages) {
+            ObjectNode node = messageNodes.addObject();
+            node.put("role", message.role());
+            node.put("content", message.content());
+        }
+        return body;
+    }
+
+    /**
+     * 流式对话：按 OpenAI 兼容 SSE 协议逐段回调 {@code onDelta}，返回完整正文与用量。
+     *
+     * <p>上游每块形如 {@code data: {"choices":[{"delta":{"content":"..."}}]}}，以
+     * {@code data: [DONE]} 结束；若上游回传 {@code usage}，取其中的真实 token 数记账，
+     * 否则记 0（不估算）。非流式接口 {@link #chat(String, List)} 行为不变。
+     */
+    public Result chatStream(String systemPrompt, List<Message> messages, Consumer<String> onDelta) {
+        ObjectNode body = buildMessagesBody(systemPrompt, messages);
+        body.put("stream", true);
+        body.set("stream_options", objectMapper.createObjectNode().put("include_usage", true));
+
+        StringBuilder content = new StringBuilder();
+        int[] promptTokens = {0};
+        int[] completionTokens = {0};
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Flow.Subscriber<String> subscriber = new Flow.Subscriber<>() {
+            @Override
+            public void onSubscribe(Flow.Subscription subscription) {
+                subscription.request(Long.MAX_VALUE);
+            }
+
+            @Override
+            public void onNext(String line) {
+                try {
+                    String text = line.trim();
+                    if (!text.startsWith("data:")) return;
+                    String payload = text.substring(5).trim();
+                    if (payload.isEmpty() || "[DONE]".equals(payload)) return;
+                    JsonNode node = objectMapper.readTree(payload);
+                    JsonNode delta = node.path("choices").path(0).path("delta").path("content");
+                    if (delta.isTextual()) {
+                        String piece = delta.asText();
+                        if (!piece.isEmpty()) {
+                            content.append(piece);
+                            onDelta.accept(piece);
+                        }
+                    }
+                    JsonNode usage = node.path("usage");
+                    if (!usage.isMissingNode()) {
+                        promptTokens[0] = usage.path("prompt_tokens").asInt(0);
+                        completionTokens[0] = usage.path("completion_tokens").asInt(0);
+                    }
+                } catch (Exception exception) {
+                    failure.compareAndSet(null, exception);
+                }
+            }
+
+            @Override
+            public void onError(Throwable throwable) {
+                failure.compareAndSet(null, throwable);
+            }
+
+            @Override
+            public void onComplete() {
+                // send() 会等到订阅结束再返回，这里无需额外同步
+            }
+        };
+
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + CHAT_PATH))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .header(HttpHeaders.ACCEPT, MediaType.TEXT_EVENT_STREAM_VALUE)
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build();
+            HttpClient.newHttpClient().send(request,
+                HttpResponse.BodyHandlers.fromLineSubscriber(subscriber));
+            if (failure.get() != null) {
+                throw new IndexingException("文本模型流式响应解析失败: " + failure.get().getMessage(),
+                    failure.get());
+            }
+            if (content.length() == 0) {
+                throw new IndexingException("文本模型流式响应没有内容");
+            }
+            return new Result(content.toString(), promptTokens[0], completionTokens[0]);
+        } catch (IndexingException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IndexingException("文本模型流式调用失败: " + exception.getMessage(), exception);
+        }
     }
 
     /** 一条对话消息：role 为 user / assistant / system。 */

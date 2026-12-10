@@ -47,7 +47,11 @@ async function syncSelection(): Promise<void> {
   if (routeId !== null) {
     if (store.currentId !== routeId) await store.select(routeId)
   } else if (store.sessions.length > 0) {
-    await router.replace({ name: 'chats', params: { id: String(store.sessions[0].id) } })
+    // 先加载再补地址：原来只 replace 就 return，要等 replace 触发的 watch 再 select，
+    // 地址先变、消息后到，加载提示插拔连同消息整批替换，视觉上就是闪一下。
+    const firstId = store.sessions[0].id
+    if (store.currentId !== firstId) await store.select(firstId)
+    await router.replace({ name: 'chats', params: { id: String(firstId) } })
     return
   } else {
     await store.select(null)
@@ -265,7 +269,7 @@ const hasCurrent = computed(() => store.currentId !== null)
         <p v-if="modelsError !== ''" class="form-error">
           模型列表获取失败：{{ modelsError }}
         </p>
-        <p v-if="store.loading" class="muted">加载中…</p>
+        <div class="chat__status"><span v-if="store.loading" class="muted">加载中…</span></div>
 
         <div class="messages">
           <MessageBubble
@@ -431,6 +435,12 @@ const hasCurrent = computed(() => store.currentId !== null)
   display: grid;
   place-items: center;
   flex: 1;
+}
+/* 固定占位高度：加载提示出现/消失时不再推动下方消息区，避免整页抖一下 */
+.chat__status {
+  flex: none;
+  min-height: 20px;
+  font-size: 12px;
 }
 .messages {
   flex: 1;

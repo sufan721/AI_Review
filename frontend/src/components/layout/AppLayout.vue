@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
-import { activeNavTo, type NavItem } from '../../utils/navigation'
+import { activeNavTo, chatNavTarget, type NavItem } from '../../utils/navigation'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -38,6 +38,10 @@ const navItems: NavItem[] = [
 
 // 侧栏高亮按路径显式计算：/chats/11 这类可选参数详情页也要把「问答」标出来
 const activeTo = computed(() => activeNavTo(route.path, navItems))
+
+// 问答导航目标跟随当前会话 id：点已所在的「问答」是同地址导航，
+// 不会触发一次无谓的会话重载让界面闪一下。
+const chatNavTo = computed(() => chatNavTarget(route.path, route.params.id))
 
 const displayName = computed(() => auth.user?.nickname ?? auth.user?.username ?? '未登录')
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase())
@@ -121,7 +125,7 @@ onBeforeUnmount(() => {
           :key="item.to"
           class="side-nav__link"
           :class="{ 'is-active': item.to === activeTo }"
-          :to="item.to"
+          :to="item.to === '/chats' ? chatNavTo : item.to"
           :data-tip="item.label"
           :aria-label="item.label"
           :aria-current="item.to === activeTo ? 'page' : undefined"
