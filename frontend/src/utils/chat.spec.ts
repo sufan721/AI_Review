@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ref, toRaw } from 'vue'
-import { isScopeEmpty, mergeScopeIntoPicker, pickerStateFromScope } from './chat'
+import { isScopeEmpty, isNearScrollBottom, mergeScopeIntoPicker, pickerStateFromScope, SCROLL_BOTTOM_THRESHOLD } from './chat'
 import type { SelectedScope } from '../types/chat'
 
 describe('isScopeEmpty', () => {
@@ -18,6 +18,24 @@ describe('isScopeEmpty', () => {
 
   it('accepts at least one resource', () => {
     expect(isScopeEmpty({ resourceIds: [{ resourceType: 'NOTE', resourceId: 1 }] })).toBe(false)
+  })
+})
+
+describe('isNearScrollBottom', () => {
+  it('treats a container that fits on one screen as at the bottom', () => {
+    // 内容不足一屏时没有可滚动空间，不能因为距离为负数就停止跟随
+    expect(isNearScrollBottom(300, 0, 400)).toBe(true)
+  })
+
+  it('stays pinned within the tolerance while streaming', () => {
+    const atThreshold = 1200 - 380 - SCROLL_BOTTOM_THRESHOLD
+    expect(isNearScrollBottom(1200, atThreshold, 380)).toBe(true)
+    expect(isNearScrollBottom(1200, atThreshold - 1, 380)).toBe(false)
+  })
+
+  it('stops following once the user scrolls up past the tolerance', () => {
+    expect(isNearScrollBottom(1200, 300, 380)).toBe(false)
+    expect(isNearScrollBottom(1200, 820, 380)).toBe(true)
   })
 })
 

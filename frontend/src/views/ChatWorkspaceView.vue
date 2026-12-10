@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Composer from '../components/chat/Composer.vue'
 import MessageBubble from '../components/chat/MessageBubble.vue'
@@ -7,6 +7,7 @@ import ScopePicker from '../components/chat/ScopePicker.vue'
 import { chatApi } from '../api/chat'
 import { useChatSessionsStore } from '../stores/chatSessions'
 import { formatBeijingTime } from '../utils/dateTime'
+import { isNearScrollBottom } from '../utils/chat'
 import type { ChatModelOption, SelectedScope } from '../types/chat'
 
 const route = useRoute()
@@ -25,6 +26,54 @@ const modelId = ref<string | null>(null)
 const models = ref<ChatModelOption[]>([])
 const modelsLoading = ref(false)
 const enhancing = ref(false)
+
+// ---- 消息区自动贴底 ----
+const messagesEl = ref<HTMLElement | null>(null)
+const messagesInnerEl = ref<HTMLElement | null>(null)
+/** 只有贴着底部时才自动跟随；用户上翻查看历史时不强行拉回。 */
+const stickToBottom = ref(true)
+let contentObserver: ResizeObserver | null = null
+
+function scrollToBottom(): void {
+  const el = messagesEl.value
+  if (el !== null) el.scrollTop = el.scrollHeight
+}
+
+function onMessagesScroll(): void {
+  const el = messagesEl.value
+  if (el !== null) {
+    stickToBottom.value = isNearScrollBottom(el.scrollHeight, el.scrollTop, el.clientHeight)
+  }
+}
+
+/**
+ * 观察消息内容高度而不是消息数组：流式回答是逐段往同一条消息里追加文本，
+ * markdown / 引用卡片的渲染高度也会变化，只有实际内容尺寸变化才需要跟随。
+ */
+watch(messagesInnerEl, (el) => {
+  contentObserver?.disconnect()
+  contentObserver = null
+  if (el === null || typeof ResizeObserver === 'undefined') return
+  contentObserver = new ResizeObserver(() => {
+    if (stickToBottom.value) scrollToBottom()
+  })
+  contentObserver.observe(el)
+}, { flush: 'post' })
+
+// 流式 delta 每次替换消息数组就立即贴底；ResizeObserver 再补上
+// markdown / 引用卡片 / 图片等随后撑高内容的情况。
+watch(() => store.messages, () => {
+  if (stickToBottom.value) scrollToBottom()
+}, { flush: 'post' })
+
+onBeforeUnmount(() => contentObserver?.disconnect())
+
+// 切换会话回到最新消息，不把上一个会话的滚动位置带过来
+watch(() => store.currentId, async () => {
+  stickToBottom.value = true
+  await nextTick()
+  scrollToBottom()
+})
 
 function parseId(value: unknown): number | null {
   const raw = Array.isArray(value) ? value[0] : value
@@ -163,6 +212,10 @@ async function ask(text: string): Promise<void> {
   askError.value = ''
   // 点击发送立刻清空：用户消息立即上屏，输入框马上可继续输入
   question.value = ''
+  // 发送即回到最底部：即便刚才在翻历史，本次提问与后续流式回答都从最新处跟随
+  stickToBottom.value = true
+  await nextTick()
+  scrollToBottom()
   try {
     await store.askStream(text, modelId.value)
   } catch (caught) {
@@ -273,12 +326,14 @@ const hasCurrent = computed(() => store.currentId !== null)
         </p>
         <div class="chat__status"><span v-if="store.loading" class="muted">加载中…</span></div>
 
-        <div class="messages">
-          <MessageBubble
-            v-for="message in store.messages"
-            :key="message.id"
-            :message="message"
-          />
+        <div ref="messagesEl" class="messages" @scroll.passive="onMessagesScroll">
+          <div ref="messagesInnerEl">
+            <MessageBubble
+              v-for="message in store.messages"
+              :key="message.id"
+              :message="message"
+            />
+          </div>
         </div>
 
         <Composer

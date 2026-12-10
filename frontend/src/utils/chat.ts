@@ -8,6 +8,25 @@ export function isScopeEmpty(scope: SelectedScope | null | undefined): boolean {
   return !hasKnowledgeBase && !hasResources
 }
 
+/**
+ * 距离底部多少像素以内算「贴底」。留一点容差，避免 1px 的滚动误差
+ * 或浏览器小数高度导致判成「用户在翻历史」，从而停止自动跟随。
+ */
+export const SCROLL_BOTTOM_THRESHOLD = 72
+
+/**
+ * 判断消息区当前是否贴近底部。只有贴底时才自动跟随新内容；
+ * 用户上翻查看历史时不能被强行拉回底部。
+ */
+export function isNearScrollBottom(
+  scrollHeight: number,
+  scrollTop: number,
+  clientHeight: number,
+  threshold: number = SCROLL_BOTTOM_THRESHOLD,
+): boolean {
+  return scrollHeight - scrollTop - clientHeight <= threshold
+}
+
 export type PickerMode = 'kb' | 'resources'
 
 export type PickerState = {
