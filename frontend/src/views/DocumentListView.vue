@@ -43,6 +43,13 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     documents.value = (await documentApi.list(1, 100)).records
+    // 有文件就默认打开第一份，右侧不再停在「选择左侧文件查看内容」的空白态；
+    // 已选中且仍在列表里时保持原选择，避免上传/删除后跳走。
+    const stillThere = selected.value !== null
+      && documents.value.some((item) => item.id === selected.value?.id)
+    if (!stillThere && documents.value.length > 0) {
+      await openDocument(documents.value[0])
+    }
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : '文件加载失败'
   } finally {
@@ -247,6 +254,12 @@ onMounted(load)
 </template>
 
 <style scoped>
+/* 透明文件输入必须相对上传按钮定位；否则 inset:0 会相对视口铺满整页，
+   盖住下方文件列表，表现为「点文件名查看内容没反应」。 */
+.upload {
+  position: relative;
+}
+
 .upload :deep(input) {
   position: absolute;
   inset: 0;
