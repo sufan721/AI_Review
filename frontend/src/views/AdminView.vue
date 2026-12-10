@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { adminApi, identityProviderApi, instanceSettingApi } from '../api/admin'
+import { adminApi, instanceSettingApi } from '../api/admin'
 import { useAuthStore } from '../stores/auth'
 import VoiceModelsPanel from '../components/admin/VoiceModelsPanel.vue'
 import { CRON_OPTIONS, usePersistenceStore } from '../stores/persistence'
@@ -14,9 +14,6 @@ import type {
 import type {
   AdminUser,
   GeneralSetting,
-  IdentityProvider,
-  IdentityProviderPayload,
-  InstanceSetting,
   LogEntry,
   LogLevelFilter,
   ModelConfig,
@@ -24,10 +21,10 @@ import type {
 } from '../types/admin'
 import { logLevelClass } from '../utils/logs'
 
-type Section = 'users' | 'policies' | 'rag' | 'persistence' | 'attachments' | 'providers' | 'settings' | 'logs'
+type Section = 'users' | 'policies' | 'rag' | 'persistence' | 'attachments' | 'logs'
 type RoleChoice = 'ROLE_ADMIN' | 'ROLE_USER'
 
-const SECTION_IDS: Section[] = ['users', 'policies', 'rag', 'persistence', 'attachments', 'providers', 'settings', 'logs']
+const SECTION_IDS: Section[] = ['users', 'policies', 'rag', 'persistence', 'attachments', 'logs']
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -59,9 +56,7 @@ const sectionTitles: Record<Section, { title: string; sub: string }> = {
   rag: { title: '模型配置', sub: '配置嵌入式模型与文本模型的大模型接入，并测试连通性' },
   persistence: { title: '数据持久化', sub: '管理数据快照的目录、周期、历史与恢复' },
   attachments: { title: '附件存储', sub: '选择新附件的保存位置：本地文件系统或应用数据库' },
-  providers: { title: '身份源', sub: '管理 OIDC / SSO 身份提供商' },
   logs: { title: '运行日志', sub: '查看应用运行日志，支持按级别、关键字与 traceId 筛选' },
-  settings: { title: '原始设置', sub: '实例设置键值表，同名 key 会被覆盖' },
 }
 
 const error = ref('')
@@ -86,9 +81,7 @@ function loadSection(next: Section): void {
   else if (next === 'rag') void loadModel()
   else if (next === 'persistence') void loadPersistencePanel()
   else if (next === 'attachments') void loadAttachmentStoragePanel()
-  else if (next === 'providers') void loadProviders()
   else if (next === 'logs') void loadLogs(true)
-  else void loadSettings()
 }
 
 /**
@@ -240,11 +233,10 @@ const general = ref<GeneralSetting>({
   forbidChangeUsername: false,
   forbidChangeNickname: false,
 })
+// 只暴露注册与用户名两项；其余字段仍随 general 整体提交，避免保存时把已有设置清掉
 const policyFields: { key: keyof GeneralSetting; name: string; hint: string }[] = [
   { key: 'disallowUserRegistration', name: '禁用用户注册', hint: '阻止新用户从注册页面创建账号。' },
-  { key: 'disallowPasswordAuth', name: '禁用密码登录', hint: '要求用户通过身份提供商登录，而不是使用密码登录。' },
   { key: 'forbidChangeUsername', name: '禁止修改用户名', hint: '阻止用户修改登录用户名。管理员代改不受此限制。' },
-  { key: 'forbidChangeNickname', name: '禁止修改用户昵称', hint: '阻止用户修改显示昵称。管理员代改不受此限制。' },
 ]
 
 async function loadGeneral(): Promise<void> {
@@ -483,87 +475,6 @@ async function doRemoveAttachment(item: AttachmentItem): Promise<void> {
 
 async function doDownloadAttachment(item: AttachmentItem): Promise<void> {
   await run(async () => { await attachmentStorage.download(item.id, item.originalName) })
-}
-
-// ---- 身份源 ----
-const providers = ref<IdentityProvider[]>([])
-const providerForm = ref({ name: '', type: 'OIDC', identifierFilter: '', config: '' })
-const editingProviderUid = ref<string | null>(null)
-
-async function loadProviders(): Promise<void> {
-  await run(async () => { providers.value = await identityProviderApi.list() })
-}
-
-function resetProviderForm(): void {
-  editingProviderUid.value = null
-  providerForm.value = { name: '', type: 'OIDC', identifierFilter: '', config: '' }
-}
-
-function editProvider(provider: IdentityProvider): void {
-  editingProviderUid.value = provider.uid
-  providerForm.value = {
-    name: provider.name,
-    type: provider.type,
-    identifierFilter: provider.identifierFilter ?? '',
-    config: provider.config ?? '',
-  }
-}
-
-async function saveProvider(): Promise<void> {
-  if (providerForm.value.name.trim() === '' || providerForm.value.type.trim() === '') {
-    error.value = '名称与类型不能为空'
-    return
-  }
-  const payload: IdentityProviderPayload = {
-    name: providerForm.value.name.trim(),
-    type: providerForm.value.type.trim(),
-    identifierFilter: providerForm.value.identifierFilter,
-    config: providerForm.value.config,
-  }
-  await run(async () => {
-    if (editingProviderUid.value === null) await identityProviderApi.create(payload)
-    else await identityProviderApi.update(editingProviderUid.value, payload)
-    resetProviderForm()
-    providers.value = await identityProviderApi.list()
-  })
-}
-
-async function removeProvider(uid: string): Promise<void> {
-  if (!window.confirm('确定删除该身份源吗？')) return
-  await run(async () => {
-    await identityProviderApi.remove(uid)
-    providers.value = await identityProviderApi.list()
-  })
-}
-
-// ---- 原始设置 KV ----
-const settings = ref<InstanceSetting[]>([])
-const settingName = ref('')
-const settingValue = ref('')
-const settingDescription = ref('')
-
-async function loadSettings(): Promise<void> {
-  await run(async () => { settings.value = await instanceSettingApi.list() })
-}
-
-async function saveSetting(): Promise<void> {
-  if (settingName.value.trim() === '') { error.value = '设置名不能为空'; return }
-  await run(async () => {
-    await instanceSettingApi.upsert(settingName.value.trim(), {
-      value: settingValue.value,
-      description: settingDescription.value,
-    })
-    settingName.value = ''
-    settingValue.value = ''
-    settingDescription.value = ''
-    settings.value = await instanceSettingApi.list()
-  })
-}
-
-function editSetting(setting: InstanceSetting): void {
-  settingName.value = setting.name
-  settingValue.value = setting.value ?? ''
-  settingDescription.value = setting.description ?? ''
 }
 
 // ---- 运行日志 ----
@@ -1080,50 +991,6 @@ onUnmounted(() => persistence.cancelPolling())
         </div>
       </section>
 
-      <!-- 身份源 -->
-      <section v-else-if="section === 'providers'" class="card">
-        <div class="card__head">
-          <h2 class="card__title">{{ editingProviderUid === null ? '新建身份源' : '编辑身份源' }}</h2>
-          <button v-if="editingProviderUid !== null" class="btn btn-sm btn-ghost" type="button" @click="resetProviderForm">取消编辑</button>
-        </div>
-        <form class="form-grid" @submit.prevent="saveProvider">
-          <div class="form-col">
-            <label class="label" for="provider-name">名称</label>
-            <input id="provider-name" v-model="providerForm.name" class="control" type="text" maxlength="128" placeholder="例如：企业 OIDC" />
-          </div>
-          <div class="form-col">
-            <label class="label" for="provider-type">类型</label>
-            <input id="provider-type" v-model="providerForm.type" class="control" type="text" placeholder="OIDC / OAUTH2" />
-          </div>
-          <div class="form-col form-col--wide">
-            <label class="label" for="provider-filter">标识符过滤</label>
-            <input id="provider-filter" v-model="providerForm.identifierFilter" class="control" type="text" placeholder="可选，如邮箱域名" />
-          </div>
-          <div class="form-col form-col--wide">
-            <label class="label" for="provider-config">配置 JSON</label>
-            <textarea id="provider-config" v-model="providerForm.config" class="control mono" rows="3" placeholder='{"issuer":"https://…"}' />
-          </div>
-          <div class="form-actions">
-            <button class="btn btn-primary btn-sm" type="submit">{{ editingProviderUid === null ? '新建' : '保存修改' }}</button>
-          </div>
-        </form>
-        <div v-if="providers.length === 0" class="panel-empty">暂无身份源，先在上方创建。</div>
-        <table v-else class="table">
-          <thead><tr><th>名称</th><th>类型</th><th>标识符过滤</th><th class="col-action">操作</th></tr></thead>
-          <tbody>
-            <tr v-for="provider in providers" :key="provider.uid">
-              <td><span class="cell-strong">{{ provider.name }}</span></td>
-              <td><span class="chip chip--accent">{{ provider.type }}</span></td>
-              <td><span class="cell-muted">{{ provider.identifierFilter || '—' }}</span></td>
-              <td class="col-action">
-                <button class="btn btn-ghost btn-sm" type="button" @click="editProvider(provider)">编辑</button>
-                <button class="btn btn-ghost btn-sm danger" type="button" @click="removeProvider(provider.uid)">删除</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
       <!-- 运行日志 -->
       <section v-else-if="section === 'logs'" class="card">
         <div class="card__head">
@@ -1175,44 +1042,6 @@ onUnmounted(() => persistence.cancelPolling())
         </div>
       </section>
 
-      <!-- 原始设置 -->
-      <section v-else class="card">
-        <div class="card__head">
-          <h2 class="card__title">实例设置</h2>
-          <span class="card__hint">同名 key 会被覆盖</span>
-        </div>
-        <form class="form-grid" @submit.prevent="saveSetting">
-          <div class="form-col">
-            <label class="label" for="setting-name">设置名（key）</label>
-            <input id="setting-name" v-model="settingName" class="control mono" type="text" placeholder="site.title" />
-          </div>
-          <div class="form-col">
-            <label class="label" for="setting-value">设置值</label>
-            <input id="setting-value" v-model="settingValue" class="control" type="text" placeholder="备忘录" />
-          </div>
-          <div class="form-col form-col--wide">
-            <label class="label" for="setting-desc">描述</label>
-            <input id="setting-desc" v-model="settingDescription" class="control" type="text" placeholder="可选说明" />
-          </div>
-          <div class="form-actions">
-            <button class="btn btn-primary btn-sm" type="submit">新增 / 更新</button>
-          </div>
-        </form>
-        <div v-if="settings.length === 0" class="panel-empty">暂无实例设置。</div>
-        <table v-else class="table">
-          <thead><tr><th>Key</th><th>值</th><th>描述</th><th class="col-action">操作</th></tr></thead>
-          <tbody>
-            <tr v-for="setting in settings" :key="setting.name">
-              <td><span class="mono cell-strong">{{ setting.name }}</span></td>
-              <td><span class="cell-muted">{{ setting.value ?? '（空）' }}</span></td>
-              <td><span class="cell-muted">{{ setting.description || '—' }}</span></td>
-              <td class="col-action">
-                <button class="btn btn-ghost btn-sm" type="button" @click="editSetting(setting)">编辑</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
     </div>
 
     <!-- 新增成员弹窗 -->
