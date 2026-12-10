@@ -314,7 +314,13 @@ public class ChatServiceImpl implements ChatService {
             KnowledgeBaseAskService.Context context = knowledgeBaseAskService.prepare(
                 scope.knowledgeBaseId(),
                 new KnowledgeBaseAskRequest(question, modelId, history, session.getContextSummary()));
-            if (context.noHitAnswer() != null) {
+            if (context.fallbackToChat()) {
+                // 知识库暂无可检索资料：不提示、不打断，直接按普通聊天接着生成
+                List<Message> messages = new ArrayList<>(history);
+                messages.add(new Message(ROLE_USER, question));
+                answer = streamAnswer(chatSystemPrompt(session), messages,
+                    ModelClientProvider.SCENE_CHAT, modelId, emitter);
+            } else if (context.noHitAnswer() != null) {
                 answer = context.noHitAnswer();
             } else {
                 citations = toChatCitations(context.citations());

@@ -16,8 +16,17 @@ public interface KnowledgeBaseAskService {
      */
     Context prepare(Long knowledgeBaseId, KnowledgeBaseAskRequest request);
 
-    /** 检索后的上下文：消息、系统提示、引用；无命中时 noHitAnswer 非空且无需再调模型。 */
+    /**
+     * 检索后的上下文：消息、系统提示、引用；无命中时 noHitAnswer 非空且无需再调模型。
+     * fallbackToChat 为 true 表示知识库没有可检索资料，调用方直接按普通聊天继续作答，
+     * 不再向用户提示「请先添加资料」。
+     */
     record Context(List<Message> messages, String systemPrompt,
-        List<KnowledgeBaseCitation> citations, String noHitAnswer) {
+        List<KnowledgeBaseCitation> citations, String noHitAnswer, boolean fallbackToChat) {
+        /** 常规检索路径默认不是降级；保留四参构造，避免改动所有调用点。 */
+        public Context(List<Message> messages, String systemPrompt,
+            List<KnowledgeBaseCitation> citations, String noHitAnswer) {
+            this(messages, systemPrompt, citations, noHitAnswer, false);
+        }
     }
 }

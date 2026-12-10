@@ -89,8 +89,20 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
         if (context.noHitAnswer() != null) {
             return new KnowledgeBaseAskResponse(context.noHitAnswer(), List.of());
         }
+        if (context.fallbackToChat()) {
+            // 没有可检索资料：按普通聊天回答，不向用户提示知识库状态
+            List<Message> messages = new ArrayList<>();
+            if (request.contextSummary() != null && !request.contextSummary().isBlank()) {
+                messages.add(new Message("system", "以下是之前对话的摘要：\n" + request.contextSummary()));
+            }
+            if (request.history() != null) messages.addAll(request.history());
+            messages.add(new Message("user", request.question()));
+            return new KnowledgeBaseAskResponse(
+                generate(messages, null, request.modelId(), ModelClientProvider.SCENE_CHAT), List.of());
+        }
         return new KnowledgeBaseAskResponse(
-            generate(context.messages(), context.systemPrompt(), request.modelId()), context.citations());
+            generate(context.messages(), context.systemPrompt(), request.modelId(),
+                ModelClientProvider.SCENE_RAG), context.citations());
     }
 
     @Override
@@ -114,7 +126,10 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
                 .eq(KnowledgeBaseResource::getKnowledgeBaseId, knowledgeBaseId));
         List<IndexedResource> indexed = collectIndexed(resources);
         if (indexed.isEmpty()) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, noIndexedHint(resources));
+            // 知识库没有可检索资料（未关联资料或索引未完成）时不再打断提问，
+            // 由调用方降级为普通聊天；页面上不出现「请先添加资料」之类的提示。
+            log.debug("知识库 {} 暂无可检索资料，降级为普通聊天", knowledgeBaseId);
+            return new Context(List.of(), null, List.of(), null, true);
         }
 
         float[] queryVector = embedQuestion(request.question());
@@ -203,48 +218,6 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
         return result;
     }
 
-    /**
-     * 知识库没有任何「可检索资料」时的提示：区分「没关联资料」与「关联了但索引没成功」，
-     * 后者直接带上失败原因（如模型未配置），避免用户只看到「请等待索引完成」却无从下手。
-     */
-    private String noIndexedHint(List<KnowledgeBaseResource> resources) {
-        if (resources.isEmpty()) {
-            return "知识库还没有关联任何笔记或文件，请先在知识库中添加资料";
-        }
-        String status = null;
-        String reason = null;
-        for (KnowledgeBaseResource resource : resources) {
-            String current = null;
-            String error = null;
-            if (ResourceType.NOTE.name().equals(resource.getResourceType())) {
-                Note note = noteMapper.selectById(resource.getResourceId());
-                if (note != null) {
-                    current = note.getIndexStatus();
-                    error = note.getIndexError();
-                }
-            } else if (ResourceType.DOCUMENT.name().equals(resource.getResourceType())) {
-                Document document = documentMapper.selectById(resource.getResourceId());
-                if (document != null) {
-                    current = document.getIndexStatus();
-                    error = document.getIndexError();
-                }
-            }
-            if (current != null) {
-                status = current;
-            }
-            if (error != null && !error.isBlank()) {
-                reason = error;
-            }
-        }
-        StringBuilder hint = new StringBuilder("知识库已关联 ").append(resources.size())
-            .append(" 篇资料，但都还没有索引成功（当前状态：")
-            .append(status == null ? "未知" : status).append("）");
-        if (reason != null) {
-            hint.append("。失败原因：").append(reason);
-        }
-        return hint.append("。请修复配置后对资料执行「重建索引」，再回来提问。").toString();
-    }
-
     private float[] embedQuestion(String question) {
         try {
             List<float[]> vectors = modelClientProvider.embed(List.of(question));
@@ -276,10 +249,9 @@ public class KnowledgeBaseAskServiceImpl implements KnowledgeBaseAskService {
         return chunks.stream().limit(topK).toList();
     }
 
-    private String generate(List<Message> messages, String systemPrompt, String modelId) {
+    private String generate(List<Message> messages, String systemPrompt, String modelId, String scene) {
         try {
-            return modelClientProvider.chatWithMessages(systemPrompt, messages,
-                ModelClientProvider.SCENE_RAG, modelId);
+            return modelClientProvider.chatWithMessages(systemPrompt, messages, scene, modelId);
         } catch (IndexingException exception) {
             log.warn("文本模型调用失败: {}", exception.getMessage());
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE,

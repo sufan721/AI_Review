@@ -75,14 +75,28 @@ class KnowledgeBaseAskServiceImplTest {
     }
 
     @Test
-    void throwsWhenNoIndexedResources() {
+    void fallsBackToChatWhenNoIndexedResources() {
+        // 空知识库不再报 400「请先添加资料」，而是照常按普通聊天回答
+        when(knowledgeBaseMapper.selectById(10L)).thenReturn(new KnowledgeBase());
+        when(resourceMapper.selectList(any())).thenReturn(List.of());
+        when(modelClientProvider.chatWithMessages(isNull(), anyList(),
+            eq(ModelClientProvider.SCENE_CHAT), isNull())).thenReturn("普通聊天回答");
+
+        KnowledgeBaseAskResponse response = service.ask(10L, new KnowledgeBaseAskRequest("问题"));
+
+        assertThat(response.answer()).isEqualTo("普通聊天回答");
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void prepareMarksFallbackInsteadOfThrowing() {
         when(knowledgeBaseMapper.selectById(10L)).thenReturn(new KnowledgeBase());
         when(resourceMapper.selectList(any())).thenReturn(List.of());
 
-        BusinessException exception = assertThrows(BusinessException.class,
-            () -> service.ask(10L, new KnowledgeBaseAskRequest("问题")));
+        var context = service.prepare(10L, new KnowledgeBaseAskRequest("问题"));
 
-        assertThat(exception.getCode()).isEqualTo(400);
+        assertThat(context.fallbackToChat()).isTrue();
+        assertThat(context.noHitAnswer()).isNull();
     }
 
     @Test

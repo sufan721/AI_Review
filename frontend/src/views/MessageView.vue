@@ -5,6 +5,7 @@ import { useAuthStore } from '../stores/auth'
 import { useMessagesStore } from '../stores/messages'
 import UserAvatar from '../components/chat/UserAvatar.vue'
 import { formatBeijingTime } from '../utils/dateTime'
+import { isNearScrollBottom } from '../utils/chat'
 import type { UserBrief } from '../types/message'
 
 const store = useMessagesStore()
@@ -20,6 +21,8 @@ const draft = ref('')
 const error = ref('')
 const messageListEl = ref<HTMLElement | null>(null)
 const searchBoxEl = ref<HTMLElement | null>(null)
+/** 贴底时才自动跟随新消息；用户上翻查看历史时不强行拉回底部。 */
+const stickToBottom = ref(true)
 
 // 输入即搜索：防抖 + 丢弃过期响应，避免快速输入时旧结果覆盖新结果
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -43,13 +46,33 @@ onBeforeUnmount(() => {
   store.disconnect()
 })
 
+function scrollToBottom(): void {
+  const el = messageListEl.value
+  if (el !== null) el.scrollTop = el.scrollHeight
+}
+
+function onMessagesScroll(): void {
+  const el = messageListEl.value
+  if (el !== null) {
+    stickToBottom.value = isNearScrollBottom(el.scrollHeight, el.scrollTop, el.clientHeight)
+  }
+}
+
+// 乐观上屏是 push，SSE 收到新消息是整体替换数组，两种变化都要跟随
 watch(
-  () => store.messages.length,
+  [() => store.messages.length, () => store.messages],
   async () => {
     await nextTick()
-    if (messageListEl.value) messageListEl.value.scrollTop = messageListEl.value.scrollHeight
+    if (stickToBottom.value) scrollToBottom()
   },
 )
+
+// 切换会话回到最新消息，不把上一个会话的滚动位置带过来
+watch(() => store.activeId, async () => {
+  stickToBottom.value = true
+  await nextTick()
+  scrollToBottom()
+})
 
 function clearSearchTimer(): void {
   if (searchTimer !== undefined) {
@@ -147,6 +170,10 @@ async function onSend(): Promise<void> {
   if (content === '') return
   draft.value = ''
   error.value = ''
+  // 发送一律回到最底部：无论刚才是否在上翻历史
+  stickToBottom.value = true
+  await nextTick()
+  scrollToBottom()
   try {
     await store.send(content)
   } catch (caught) {
@@ -236,7 +263,7 @@ function formatTime(value: string): string {
             <UserAvatar :user="store.activeConversation.peer" size="sm" />
             <strong>{{ displayLabel(store.activeConversation.peer) }}</strong>
           </header>
-          <div ref="messageListEl" class="message-list">
+          <div ref="messageListEl" class="message-list" @scroll.passive="onMessagesScroll">
             <p v-if="store.messages.length === 0" class="muted empty">还没有消息，发一条吧。</p>
             <div
               v-for="msg in store.messages"

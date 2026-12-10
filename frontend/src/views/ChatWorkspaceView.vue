@@ -311,7 +311,6 @@ const hasCurrent = computed(() => store.currentId !== null)
         <header class="chat__head">
           <div class="chat__head-copy">
             <h2>{{ store.current?.title || '新会话' }}</h2>
-            <p class="muted">选择知识库或指定资料进行知识增强，不选则直接聊天。</p>
           </div>
           <ScopePicker
             :key="store.currentId ?? 'empty'"
@@ -481,12 +480,9 @@ const hasCurrent = computed(() => store.currentId !== null)
   min-width: 0;
 }
 .chat__head h2 {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 18px;
   font-weight: 600;
-}
-.chat__head .muted {
-  margin: 0;
 }
 .chat__placeholder {
   display: grid;
