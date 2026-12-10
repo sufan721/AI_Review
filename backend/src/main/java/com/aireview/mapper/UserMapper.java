@@ -28,6 +28,19 @@ public interface UserMapper extends BaseMapper<User> {
         """)
     List<String> selectPermCodes(@Param("userId") Long userId);
 
+    /** 按用户名/昵称/真实姓名搜索活跃用户（排除指定用户），用于发起一对一聊天。 */
+    @Select("""
+        SELECT id, username, nickname, avatar_url
+        FROM `user`
+        WHERE status = 1 AND id != #{excludeId}
+          AND (username LIKE CONCAT('%', #{keyword}, '%')
+            OR nickname LIKE CONCAT('%', #{keyword}, '%')
+            OR real_name LIKE CONCAT('%', #{keyword}, '%'))
+        ORDER BY id ASC
+        LIMIT 50
+        """)
+    List<User> searchUsers(@Param("keyword") String keyword, @Param("excludeId") Long excludeId);
+
     @Insert("""
         INSERT IGNORE INTO sys_user_role (user_id, role_id)
         SELECT #{userId}, id FROM sys_role WHERE role_code = #{roleCode}

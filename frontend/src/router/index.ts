@@ -15,6 +15,7 @@ import SettingsView from '../views/SettingsView.vue'
 import SettingsLayout from '../components/layout/SettingsLayout.vue'
 import AdminView from '../views/AdminView.vue'
 import ChatWorkspaceView from '../views/ChatWorkspaceView.vue'
+import MessageView from '../views/MessageView.vue'
 import { useAuthStore } from '../stores/auth'
 
 const router = createRouter({
@@ -42,6 +43,7 @@ const router = createRouter({
           // 懒加载：echarts 体积较大，不该进主包
           component: () => import('../views/DashboardView.vue'),
         },
+        { path: 'messages', name: 'messages', component: MessageView },
         // 设置与管理统一收在「头像 → 设置」入口下，个人设置与管理分区共用同一条侧栏
         {
           path: 'settings',
