@@ -27,7 +27,7 @@ const navItems: NavItem[] = [
   },
   {
     // 管理员看全站、普通用户只看自己，数据范围由后端控制
-    label: '大屏', to: '/dashboard',
+    label: '用量统计', to: '/dashboard',
     icon: 'M3 13h6V4H3zM11 20h4V9h-4zM17 20h4V3h-4z',
   },
   {

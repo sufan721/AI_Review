@@ -218,10 +218,8 @@ onBeforeUnmount(stopTimer)
     <header class="dash__head">
       <div class="dash__intro">
         <p class="dash__eyebrow">{{ isAdmin ? 'AI Review · 全站资源观测' : 'AI Review · 我的资源' }}</p>
-        <h1 class="dash__title">{{ isAdmin ? '数字大屏' : '我的资源大屏' }}</h1>
-        <p class="dash__sub">
-          {{ isAdmin ? '全站 Token 与存储用量实时概览' : '仅统计你自己的 Token 与存储用量' }}
-        </p>
+        <h1 class="dash__title">{{ isAdmin ? '用量统计' : '我的用量统计' }}</h1>
+
       </div>
 
       <div class="dash__actions">
