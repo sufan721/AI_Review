@@ -107,4 +107,20 @@ class IndexingServiceImplTest {
         verify(chunkMapper).delete(any());
         verify(vectorStore).delete(ResourceType.NOTE, 1);
     }
+
+    @Test
+    void reindexClearsOldChunksAndVectorsBeforeScheduling() {
+        com.aireview.util.UserContext.set(42L);
+        try {
+            service.reindex(ResourceType.NOTE, 1);
+
+            // 重建前先同步清掉旧切片与旧向量，再置 PENDING 并投递异步任务
+            verify(chunkMapper).delete(any());
+            verify(vectorStore).delete(ResourceType.NOTE, 1);
+            verify(repository).markPending(ResourceType.NOTE, 1);
+            verify(taskSink).submit(any());
+        } finally {
+            com.aireview.util.UserContext.clear();
+        }
+    }
 }

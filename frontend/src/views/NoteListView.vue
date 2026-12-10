@@ -126,17 +126,26 @@ async function remove(note: NoteSummary): Promise<void> {
   await run(() => notes.remove(note.id))
 }
 
+const reindexingIds = ref<number[]>([])
+
 async function indexNote(id: number): Promise<void> {
-  await run(async () => {
-    await notes.reindex(id)
-    // 索引是异步的，轮询到终态后再刷新列表，让状态灯及时变色
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      const note = await noteApi.detail(id)
-      if (note.indexStatus !== 'PENDING') break
-    }
-    await notes.fetchList()
-  })
+  // 索引是异步的：期间禁用该按钮并显示「正在加入索引中…」，同时挡住重复点击
+  if (reindexingIds.value.includes(id)) return
+  reindexingIds.value = [...reindexingIds.value, id]
+  try {
+    await run(async () => {
+      await notes.reindex(id)
+      // 轮询到终态后再刷新列表，让状态灯及时变色
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        const note = await noteApi.detail(id)
+        if (note.indexStatus !== 'PENDING') break
+      }
+      await notes.fetchList()
+    })
+  } finally {
+    reindexingIds.value = reindexingIds.value.filter((value) => value !== id)
+  }
 }
 </script>
 
@@ -212,6 +221,7 @@ async function indexNote(id: number): Promise<void> {
             v-for="note in visibleNotes"
             :key="note.id"
             :note="note"
+            :reindexing="reindexingIds.includes(note.id)"
             @open="open"
             @toggle-pin="(id) => run(() => notes.togglePin(id))"
             @toggle-archive="(id) => run(() => notes.toggleArchive(id))"

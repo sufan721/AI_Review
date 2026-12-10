@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { NoteSummary } from '../../types/note'
 
-const props = defineProps<{ note: NoteSummary }>()
+const props = defineProps<{ note: NoteSummary; reindexing?: boolean }>()
 
 /** 绿灯已索引、黄灯未索引、红灯索引失败。 */
 const indexState = computed(() => {
@@ -46,8 +46,19 @@ const emit = defineEmits<{
       </button>
     </div>
     <div class="actions">
-      <button v-if="note.indexStatus !== 'INDEXED'" class="btn" type="button" @click="emit('reindex', note.id)">
-        {{ note.indexStatus === 'FAILED' ? '重试索引' : '加入索引' }}
+      <button
+        v-if="note.indexStatus !== 'INDEXED'"
+        class="btn"
+        type="button"
+        :disabled="reindexing"
+        :aria-busy="reindexing ? 'true' : undefined"
+        @click="emit('reindex', note.id)"
+      >
+        <svg v-if="reindexing" class="spin" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-6.22-8.56" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        {{ reindexing ? '正在加入索引中…' : (note.indexStatus === 'FAILED' ? '重试索引' : '加入索引') }}
       </button>
       <button class="btn" type="button" @click="emit('togglePin', note.id)">
         {{ note.isPinned ? '取消置顶' : '置顶' }}
@@ -187,6 +198,24 @@ const emit = defineEmits<{
 .actions .btn {
   padding: 4px 10px;
   font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.actions .btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.spin {
+  width: 13px;
+  height: 13px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .danger {

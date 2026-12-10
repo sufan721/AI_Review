@@ -118,6 +118,10 @@ public class IndexingServiceImpl implements IndexingService {
 
     @Override
     public void reindex(ResourceType type, long resourceId) {
+        // 手动重建前先同步清掉旧切片与向量：否则点击后到异步任务跑到 replace 之前，
+        // 向量库里仍是旧内容；若嵌入阶段失败，旧向量更会一直残留。删除失败不抛异常，
+        // 不影响后续重建。随后置回 PENDING 并异步重建。
+        deleteResource(type, resourceId);
         repository.markPending(type, resourceId);
         schedule(type, resourceId);
     }

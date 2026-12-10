@@ -200,8 +200,12 @@ onMounted(load)
               type="button"
               :disabled="isReindexing(document.id)"
               :aria-busy="isReindexing(document.id)"
-              :aria-label="document.indexStatus === 'FAILED' ? '重新索引' : '加入索引'"
-              :title="document.indexStatus === 'FAILED' ? '重新索引' : '加入索引'"
+              :aria-label="isReindexing(document.id)
+                ? '正在加入索引中'
+                : (document.indexStatus === 'FAILED' ? '重新索引' : '加入索引')"
+              :title="isReindexing(document.id)
+                ? '正在加入索引中'
+                : (document.indexStatus === 'FAILED' ? '重新索引' : '加入索引')"
               @click="reindex(document)"
             >
               <svg
