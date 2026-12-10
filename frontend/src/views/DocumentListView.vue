@@ -172,12 +172,12 @@ onMounted(load)
           v-for="document in documents"
           :key="document.id"
           :class="['item card-hover', { 'is-selected': selected?.id === document.id }]"
+          @click="openDocument(document)"
         >
           <button
             class="file"
             type="button"
             :aria-pressed="selected?.id === document.id"
-            @click="openDocument(document)"
           >
             <span class="file__name">{{ document.fileName }}</span>
             <span class="file__meta">
@@ -193,7 +193,7 @@ onMounted(load)
             </span>
           </button>
 
-          <div class="item__actions">
+          <div class="item__actions" @click.stop>
             <button
               v-if="document.indexStatus !== 'INDEXED'"
               class="icon-btn"
@@ -301,6 +301,7 @@ onMounted(load)
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
+  cursor: pointer;
 }
 
 .item.is-selected,
