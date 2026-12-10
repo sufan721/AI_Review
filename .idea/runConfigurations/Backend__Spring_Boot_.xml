@@ -5,7 +5,7 @@
     <option name="ALTERNATIVE_JRE_PATH" />
     <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="false" />
     <envs>
-      <env name="DB_URL" value="jdbc:mysql://localhost:3307/memo?useUnicode=true&amp;characterEncoding=UTF-8&amp;serverTimezone=Asia/Shanghai" />
+      <env name="DB_URL" value="jdbc:mysql://localhost:3308/memo?useUnicode=true&amp;characterEncoding=UTF-8&amp;serverTimezone=Asia/Shanghai" />
       <env name="DB_USERNAME" value="memo" />
       <env name="DB_PASSWORD" value="memo" />
       <env name="REDIS_HOST" value="localhost" />

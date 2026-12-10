@@ -24,7 +24,7 @@ import org.testcontainers.utility.MountableFile;
  * <p>若所在环境无法启动 Testcontainers（例如宿主已经是容器、Docker socket 不可用），
  * 可设置环境变量 {@code TEST_DB_URL} 指向一个已建表的 MySQL，直接复用而不启动容器：
  * <pre>
- * TEST_DB_URL='jdbc:mysql://localhost:3307/memo?useUnicode=true&amp;characterEncoding=UTF-8' \
+ * TEST_DB_URL='jdbc:mysql://localhost:3308/memo?useUnicode=true&amp;characterEncoding=UTF-8' \
  * TEST_DB_USERNAME=root TEST_DB_PASSWORD=root mvn test
  * </pre>
  * 注意：测试会清空所用库中的业务表，必须指向专用测试库。

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { messageApi } from '../api/message'
 import { useAuthStore } from '../stores/auth'
 import { useMessagesStore } from '../stores/messages'
+import UserAvatar from '../components/chat/UserAvatar.vue'
 import type { UserBrief } from '../types/message'
 
 const store = useMessagesStore()
@@ -12,13 +13,21 @@ const keyword = ref('')
 const searchResults = ref<UserBrief[]>([])
 const searchOpen = ref(false)
 const searching = ref(false)
+const searchError = ref('')
+const composing = ref(false)
 const draft = ref('')
 const error = ref('')
 const messageListEl = ref<HTMLElement | null>(null)
+const searchBoxEl = ref<HTMLElement | null>(null)
+
+// 输入即搜索：防抖 + 丢弃过期响应，避免快速输入时旧结果覆盖新结果
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let searchSeq = 0
 
 const currentUserId = computed(() => auth.user?.id ?? null)
 
 onMounted(async () => {
+  document.addEventListener('click', onDocumentClick)
   try {
     await store.fetchConversations()
   } catch (caught) {
@@ -28,6 +37,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
+  clearSearchTimer()
   store.disconnect()
 })
 
@@ -39,26 +50,79 @@ watch(
   },
 )
 
-async function onSearch(): Promise<void> {
-  const kw = keyword.value.trim()
-  if (kw === '') return
-  searching.value = true
-  searchOpen.value = true
-  error.value = ''
-  try {
-    searchResults.value = await messageApi.searchUsers(kw)
-  } catch (caught) {
-    searchResults.value = []
-    error.value = caught instanceof Error ? caught.message : '搜索失败'
-  } finally {
-    searching.value = false
+function clearSearchTimer(): void {
+  if (searchTimer !== undefined) {
+    clearTimeout(searchTimer)
+    searchTimer = undefined
   }
 }
 
+async function runSearch(): Promise<void> {
+  const kw = keyword.value.trim()
+  if (kw === '') {
+    // 让仍在途的旧请求失效，避免返回后把下拉重新撑开
+    searchSeq += 1
+    clearSearchTimer()
+    searchResults.value = []
+    searchOpen.value = false
+    searching.value = false
+    searchError.value = ''
+    return
+  }
+  const seq = ++searchSeq
+  searching.value = true
+  searchOpen.value = true
+  searchError.value = ''
+  try {
+    const users = await messageApi.searchUsers(kw)
+    if (seq !== searchSeq) return
+    searchResults.value = users
+  } catch (caught) {
+    if (seq !== searchSeq) return
+    searchResults.value = []
+    searchError.value = caught instanceof Error ? caught.message : '搜索失败'
+  } finally {
+    if (seq === searchSeq) searching.value = false
+  }
+}
+
+// 输入完成即自动搜索，无需点击按钮；中文输入法组合期间不触发
+watch(keyword, () => {
+  if (composing.value) return
+  clearSearchTimer()
+  searchTimer = setTimeout(() => void runSearch(), 250)
+})
+
+function onCompositionEnd(): void {
+  composing.value = false
+  clearSearchTimer()
+  searchTimer = setTimeout(() => void runSearch(), 250)
+}
+
+// 回车可跳过防抖立即搜索
+function onEnter(): void {
+  clearSearchTimer()
+  void runSearch()
+}
+
+function onSearchFocus(): void {
+  if (keyword.value.trim() !== '' && (searchResults.value.length > 0 || searching.value || searchError.value !== '')) {
+    searchOpen.value = true
+  }
+}
+
+function onDocumentClick(event: MouseEvent): void {
+  if (searchBoxEl.value?.contains(event.target as Node) === true) return
+  searchOpen.value = false
+}
+
 async function onSelectUser(user: UserBrief): Promise<void> {
+  clearSearchTimer()
+  searchSeq += 1
   searchOpen.value = false
   keyword.value = ''
   searchResults.value = []
+  searchError.value = ''
   error.value = ''
   try {
     const id = await store.startConversation(user.id)
@@ -89,8 +153,10 @@ async function onSend(): Promise<void> {
   }
 }
 
-function initialOf(name: string): string {
-  return (name || '?').slice(0, 1).toUpperCase()
+/** 展示名：后端不返回 displayName，优先昵称、其次用户名，绝不显示问号。 */
+function displayLabel(user: UserBrief): string {
+  const value = user.displayName || user.nickname || user.username || '用户'
+  return value.trim() || '用户'
 }
 
 function formatTime(value: string): string {
@@ -105,32 +171,37 @@ function formatTime(value: string): string {
 
 <template>
   <div class="chat-page">
-    <!-- 顶部全局搜索 -->
+    <!-- 顶部全局搜索：输入即搜索，结果下拉紧贴输入框 -->
     <div class="search-bar">
-      <div class="search-box">
+      <div ref="searchBoxEl" class="search-box">
         <input
           v-model="keyword"
           class="search-input"
           type="text"
-          placeholder="搜索用户（用户名 / 昵称 / 姓名）"
-          @keydown.enter.prevent="onSearch"
+          autocomplete="off"
+          placeholder="输入用户名 / 昵称，自动搜索"
+          @compositionstart="composing = true"
+          @compositionend="onCompositionEnd"
+          @keydown.enter.prevent="onEnter"
+          @keydown.esc.prevent="searchOpen = false"
+          @focus="onSearchFocus"
         />
-        <button class="btn" type="button" :disabled="keyword.trim() === ''" @click="onSearch">搜索</button>
-      </div>
-      <div v-if="searchOpen" class="search-results">
-        <p v-if="searching" class="muted">搜索中…</p>
-        <p v-else-if="searchResults.length === 0" class="muted">未找到匹配用户。</p>
-        <button
-          v-for="user in searchResults"
-          :key="user.id"
-          class="search-result"
-          type="button"
-          @click="onSelectUser(user)"
-        >
-          <span class="avatar avatar--sm">{{ initialOf(user.displayName) }}</span>
-          <span class="result-name">{{ user.displayName }}</span>
-          <span class="muted">{{ user.username }}</span>
-        </button>
+        <div v-if="searchOpen" class="search-results">
+          <p v-if="searching" class="muted">搜索中…</p>
+          <p v-else-if="searchError !== ''" class="muted">{{ searchError }}</p>
+          <p v-else-if="searchResults.length === 0" class="muted">未找到匹配用户。</p>
+          <button
+            v-for="user in searchResults"
+            :key="user.id"
+            class="search-result"
+            type="button"
+            @click="onSelectUser(user)"
+          >
+            <UserAvatar :user="user" size="sm" />
+            <span class="result-name">{{ displayLabel(user) }}</span>
+            <span class="muted">{{ user.username }}</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -148,10 +219,10 @@ function formatTime(value: string): string {
           type="button"
           @click="onSelectConversation(conv.id)"
         >
-          <span class="avatar">{{ initialOf(conv.peer.displayName) }}</span>
+          <UserAvatar :user="conv.peer" />
           <span class="conv-main">
             <span class="conv-top">
-              <strong class="conv-name">{{ conv.peer.displayName }}</strong>
+              <strong class="conv-name">{{ displayLabel(conv.peer) }}</strong>
               <span class="muted conv-time">{{ formatTime(conv.updatedAt) }}</span>
             </span>
             <span class="conv-preview">{{ conv.latestMessage === '' ? '开始聊天' : conv.latestMessage }}</span>
@@ -164,8 +235,8 @@ function formatTime(value: string): string {
       <section class="chat-window">
         <template v-if="store.activeConversation">
           <header class="chat-head">
-            <span class="avatar avatar--sm">{{ initialOf(store.activeConversation.peer.displayName) }}</span>
-            <strong>{{ store.activeConversation.peer.displayName }}</strong>
+            <UserAvatar :user="store.activeConversation.peer" size="sm" />
+            <strong>{{ displayLabel(store.activeConversation.peer) }}</strong>
           </header>
           <div ref="messageListEl" class="message-list">
             <p v-if="store.messages.length === 0" class="muted empty">还没有消息，发一条吧。</p>
@@ -203,17 +274,21 @@ function formatTime(value: string): string {
 .chat-page {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--space-16));
-  min-height: 0;
+  /* .body 的上下 padding 分别是 --space-8 / --space-12，这里精确填满内容区。
+     原先写的 --space-16 主题里并不存在，会让整条 height 失效，卡片只按内容高度撑开。 */
+  height: calc(100vh - var(--space-8) - var(--space-12));
+  min-height: 360px;
 }
 .search-bar {
   position: relative;
+  /* 下拉要盖在下方 chat-layout 的顶边框之上，避免被那条线割开 */
+  z-index: 30;
   flex: none;
   padding-bottom: var(--space-4);
 }
 .search-box {
+  position: relative; /* 下拉以输入框为基准：同宽、紧贴其下 */
   display: flex;
-  gap: 8px;
   max-width: 520px;
   margin: 0 auto;
 }
@@ -234,17 +309,21 @@ function formatTime(value: string): string {
 }
 .search-results {
   position: absolute;
-  top: 100%;
-  left: 50%;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
   z-index: 20;
-  width: min(520px, calc(100vw - 48px));
-  transform: translateX(-50%);
-  margin-top: 4px;
+  max-height: 320px;
+  overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
   box-shadow: var(--shadow-lg);
+}
+.search-results > p {
+  margin: 0;
+  padding: 8px 10px;
 }
 .search-result {
   display: flex;
@@ -413,22 +492,7 @@ function formatTime(value: string): string {
   place-items: center;
 }
 
-.avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--bg-sunken);
-  color: var(--fg);
-  font-weight: 600;
-}
-.avatar--sm {
-  width: 28px;
-  height: 28px;
-  font-size: 13px;
-}
+/* 头像（图片 / 首字母回退）统一由 UserAvatar 组件提供 */
 .badge-dot {
   flex: none;
   min-width: 20px;
@@ -456,6 +520,10 @@ function formatTime(value: string): string {
 }
 
 @media (max-width: 640px) {
+  /* 窄屏时 .body 的上下 padding 变为 --space-6 / --space-10 */
+  .chat-page {
+    height: calc(100vh - var(--space-6) - var(--space-10));
+  }
   .conv-list {
     width: 96px;
   }

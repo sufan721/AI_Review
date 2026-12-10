@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
+import { activeNavTo, type NavItem } from '../../utils/navigation'
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 
-const navItems = [
+const navItems: NavItem[] = [
   {
     label: '笔记', to: '/notes',
     icon: 'M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h5',
@@ -33,6 +35,9 @@ const navItems = [
     icon: 'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z',
   },
 ]
+
+// 侧栏高亮按路径显式计算：/chats/11 这类可选参数详情页也要把「问答」标出来
+const activeTo = computed(() => activeNavTo(route.path, navItems))
 
 const displayName = computed(() => auth.user?.nickname ?? auth.user?.username ?? '未登录')
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase())
@@ -115,10 +120,13 @@ onBeforeUnmount(() => {
           v-for="item in navItems"
           :key="item.to"
           class="side-nav__link"
+          :class="{ 'is-active': item.to === activeTo }"
           :to="item.to"
           :data-tip="item.label"
+          :aria-label="item.label"
+          :aria-current="item.to === activeTo ? 'page' : undefined"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path :d="item.icon" />
           </svg>
           <span>{{ item.label }}</span>
@@ -195,7 +203,7 @@ onBeforeUnmount(() => {
   background: var(--bg);
 }
 
-/* 图标条：隐藏所有文字，仅保留图标 */
+/* 图标条：只保留图标，文字一律隐藏；当前页由高亮底色 + 左侧竖条标记 */
 .brand__name,
 .new-btn span,
 .side-nav__label,
@@ -272,7 +280,7 @@ onBeforeUnmount(() => {
   height: 18px;
 }
 
-.side-nav__link:hover {
+.side-nav__link:hover:not(.is-active) {
   background: var(--bg-soft);
   color: var(--fg);
   opacity: 1;
@@ -282,6 +290,15 @@ onBeforeUnmount(() => {
 .side-nav__link.is-active {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.side-nav__link.is-active {
+  /* 左侧竖条：不 hover 也能一眼看出当前所在模块 */
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.side-nav__link.is-active:hover {
+  opacity: 1;
 }
 
 /* 侧栏不设 overflow：账户菜单与 hover 提示都从侧栏右侧弹出，任何裁剪都会切掉它们。
