@@ -327,7 +327,8 @@ h1 {
 
 .search input {
   width: 220px;
-  /* 与右侧「新建笔记」按钮、日期筛选标签同为 36px，保证同一行高度对齐 */
+  /* 与右侧「新建笔记」按钮、日期筛选标签同为 36px；line-height 与 appearance
+     也要和按钮一致，否则输入框继承 body 的 1.6 会让文字垂直位置错位。 */
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -335,6 +336,13 @@ h1 {
   background: var(--bg);
   color: inherit;
   font-size: 14px;
+  line-height: 1;
+  appearance: none;
+}
+
+/* 搜索框与「清除」按钮用 flex 居中，避免按钮把表单撑高 */
+.search .btn {
+  height: 36px;
 }
 
 .filter-chip {
