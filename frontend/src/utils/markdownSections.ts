@@ -17,6 +17,7 @@ type ScannedMarkdown = {
 
 const FENCE_PATTERN = /^\s{0,3}(`{3,}|~{3,})/
 const HEADING_PATTERN = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/
+const NUMBERED_SECTION_PATTERN = /^(\d{1,2}(?:\.\d{1,2})*)(?:[.、)]\s*|\s+)(.+)$/
 const HORIZONTAL_RULE_PATTERN = /^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})\s*$/
 const LIST_ITEM_PATTERN = /^(\s*)([-*+]|\d+[.)])\s+/
 const HEADING_NUMBER_PATTERN = /^\s*\d+(?:\.\d+)*(?:[.、)]\s*|\s+)/
@@ -52,7 +53,8 @@ function findTrailingSeparatorStart(lines: string[], sectionLine: number, insert
 
 function scanMarkdown(markdown: string): ScannedMarkdown {
   const lines = markdown.split(/\r?\n/)
-  const headings: Heading[] = []
+  const atxHeadings: Heading[] = []
+  const numberedHeadings: Heading[] = []
   let fenceMarker = ''
   let fenceStartLine: number | null = null
   for (let index = 0; index < lines.length; index += 1) {
@@ -72,9 +74,22 @@ function scanMarkdown(markdown: string): ScannedMarkdown {
     if (fenceMarker !== '') continue
     const heading = line.match(HEADING_PATTERN)
     if (heading !== null) {
-      headings.push({ text: heading[2].trim(), level: heading[1].length, lineIndex: index })
+      atxHeadings.push({ text: heading[2].trim(), level: heading[1].length, lineIndex: index })
+      continue
+    }
+    const numbered = line.match(NUMBERED_SECTION_PATTERN)
+    if (numbered !== null) {
+      numberedHeadings.push({
+        text: line.trim(),
+        level: numbered[1].split('.').length,
+        lineIndex: index,
+      })
     }
   }
+  // 有些笔记没有 Markdown 标题，而是用「1. 标题 / 2. 标题」写章节（列表式结构）。
+  // 没有足够 ATX 标题时，用带编号的顶格行作为小节；有正式标题的笔记不混入列表项。
+  const headings =
+    atxHeadings.length < 2 && numberedHeadings.length >= 2 ? numberedHeadings : atxHeadings
   return { lines, headings, unclosedFenceStart: fenceStartLine }
 }
 

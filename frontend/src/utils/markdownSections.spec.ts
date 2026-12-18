@@ -2,6 +2,70 @@ import { describe, expect, it } from 'vitest'
 import { appendParagraph, extractHeadings, hasUnclosedCodeFence, insertParagraphIntoSection, sectionPath } from './markdownSections'
 
 describe('markdownSections', () => {
+  it('uses plain numbered section lines when the note has no Markdown headings', () => {
+    const markdown = [
+      '云计算导论 · 知识笔记',
+      '1. 什么是云计算',
+      '正文',
+      '- 列表',
+      '2. 服务模型',
+      '      模型',
+      '      服务商',
+      '3. 部署模型',
+      '正文',
+    ].join('\n')
+    expect(extractHeadings(markdown)).toEqual(['1. 什么是云计算', '2. 服务模型', '3. 部署模型'])
+    expect(sectionPath(markdown, '2. 服务模型')).toBe('2. 服务模型')
+  })
+
+  it('does not treat numbered list items as sections when Markdown headings exist', () => {
+    const markdown = ['# 总览', '## 1. 常考计算', '1. 第一题', '2. 第二题'].join('\n')
+    expect(extractHeadings(markdown)).toEqual(['总览', '1. 常考计算'])
+  })
+
+  it('inserts into a numbered section before the next numbered section', () => {
+    const markdown = [
+      '1. 什么是云计算',
+      '正文',
+      '- 列表',
+      '2. 服务模型',
+      '      模型',
+      '      服务商',
+      '3. 部署模型',
+      '正文',
+    ].join('\n')
+    const listResult = insertParagraphIntoSection(markdown, '1. 什么是云计算', '新增列表项')
+    expect(listResult?.content).toBe(
+      [
+        '1. 什么是云计算',
+        '正文',
+        '- 列表',
+        '- 新增列表项',
+        '2. 服务模型',
+        '      模型',
+        '      服务商',
+        '3. 部署模型',
+        '正文',
+      ].join('\n'),
+    )
+    const paragraphResult = insertParagraphIntoSection(markdown, '2. 服务模型', '新增段落')
+    expect(paragraphResult?.content).toBe(
+      [
+        '1. 什么是云计算',
+        '正文',
+        '- 列表',
+        '2. 服务模型',
+        '      模型',
+        '      服务商',
+        '',
+        '新增段落',
+        '',
+        '3. 部署模型',
+        '正文',
+      ].join('\n'),
+    )
+  })
+
   it('extracts headings and ignores fenced code blocks', () => {
     const markdown = [
       '# 总览',
