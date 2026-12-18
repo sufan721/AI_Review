@@ -3,10 +3,13 @@ package com.aireview.search;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.aireview.dto.NoteRecommendationRequest;
+import com.aireview.dto.NoteRecommendationVO;
 import com.aireview.entity.Note;
 import com.aireview.mapper.NoteMapper;
 import com.aireview.support.AbstractIntegrationTest;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +48,9 @@ class NoteSearchServiceTest extends AbstractIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private NoteRecommendationService recommendationService;
 
     @BeforeEach
     void resetSearch() throws Exception {
@@ -113,6 +119,37 @@ class NoteSearchServiceTest extends AbstractIntegrationTest {
         refresh();
         assertThat(service.search(100, "报销", null, null, 1, 20).noteIds()).isEmpty();
         assertThat(service.search(100, "知识库", null, null, 1, 20).noteIds()).contains(b.getId());
+    }
+
+    @Test
+    void recommendsSimilarNotesOnlyForCurrentUser() throws Exception {
+        Note current = insertNote(100, "差旅报销流程", "本周差旅报销：出差结束后七天内提交发票和审批单");
+        Note similar = insertNote(100, "公司报销制度", "差旅报销需要提交发票，并经部门负责人审批");
+        Note unrelated = insertNote(100, "Redis 缓存策略", "使用布隆过滤器处理缓存穿透与过期策略");
+        Note archived = insertNote(100, "历史报销制度", "差旅报销需要提交发票，经过审批");
+        archived.setIsArchived(true);
+        Note otherUser = insertNote(200, "差旅报销制度", "差旅报销需要提交发票，经过审批");
+
+        service.upsert(current);
+        service.upsert(similar);
+        service.upsert(unrelated);
+        service.upsert(archived);
+        service.upsert(otherUser);
+        refresh();
+
+        List<NoteRecommendationVO> result = recommendationService.recommend(100,
+            new NoteRecommendationRequest(current.getId(), current.getTitle(), current.getContent(), 5));
+
+        assertThat(result).extracting(NoteRecommendationVO::id).contains(similar.getId());
+        assertThat(result).extracting(NoteRecommendationVO::id)
+            .doesNotContain(current.getId(), unrelated.getId(), archived.getId(), otherUser.getId());
+        assertThat(result.get(0).id()).isEqualTo(similar.getId());
+    }
+
+    @Test
+    void recommendationNeedsEnoughText() {
+        assertThat(recommendationService.recommend(100,
+            new NoteRecommendationRequest(null, "短", "短", 5))).isEmpty();
     }
 
     private Note insertNote(long userId, String title, String content) {

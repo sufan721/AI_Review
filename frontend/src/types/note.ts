@@ -39,3 +39,16 @@ export type NoteQuery = {
   size?: number
   keyword?: string
 }
+
+export type NoteAiSuggestionQuery = {
+  noteId: number | null
+  title: string
+  content: string
+  count?: number
+  headings?: string[]
+}
+
+export type NoteAiSuggestion = {
+  text: string
+  section: string | null
+}

@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MarkdownRenderer from '../components/markdown/MarkdownRenderer.vue'
+import AiRecommendationSidebar from '../components/note/AiRecommendationSidebar.vue'
 import { useNotesStore } from '../stores/notes'
+import type { NoteAiSuggestion } from '../types/note'
+import { appendParagraph, hasUnclosedCodeFence, insertParagraphIntoSection } from '../utils/markdownSections'
 
 const props = defineProps<{ id?: string }>()
 
@@ -11,10 +14,14 @@ const router = useRouter()
 
 const title = ref('')
 const content = ref('')
+const initialTitle = ref('')
+const initialContent = ref('')
 const error = ref('')
 const saved = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const editorRef = ref<HTMLTextAreaElement | null>(null)
+let loadSeq = 0
 
 const id = computed(() => {
   if (props.id === undefined) return null
@@ -24,24 +31,47 @@ const id = computed(() => {
 
 const isNew = computed(() => props.id === undefined)
 const invalidId = computed(() => !isNew.value && id.value === null)
+const isDirty = computed(() => title.value !== initialTitle.value || content.value !== initialContent.value)
 
-onMounted(async () => {
-  if (isNew.value) return
+watch(id, () => { void loadNote() }, { immediate: true })
+watch([title, content], () => { saved.value = false })
+
+async function loadNote(): Promise<void> {
+  const seq = ++loadSeq
+  error.value = ''
+  saved.value = false
+  if (isNew.value) {
+    title.value = ''
+    content.value = ''
+    initialTitle.value = ''
+    initialContent.value = ''
+    loading.value = false
+    return
+  }
   if (invalidId.value) {
+    title.value = ''
+    content.value = ''
+    initialTitle.value = ''
+    initialContent.value = ''
+    loading.value = false
     error.value = '笔记地址无效'
     return
   }
   loading.value = true
   try {
     const note = await notes.fetchOne(id.value as number)
+    if (seq !== loadSeq) return
     title.value = note.title
     content.value = note.content
+    initialTitle.value = note.title
+    initialContent.value = note.content
   } catch (caught) {
+    if (seq !== loadSeq) return
     error.value = caught instanceof Error ? caught.message : '笔记加载失败'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
-})
+}
 
 async function save(): Promise<void> {
   if (invalidId.value) return
@@ -49,8 +79,11 @@ async function save(): Promise<void> {
   error.value = ''
   saved.value = false
   try {
+    const wasNew = isNew.value
     const note = await notes.save(id.value, { title: title.value, content: content.value })
-    if (isNew.value) {
+    initialTitle.value = title.value
+    initialContent.value = content.value
+    if (wasNew) {
       await router.replace({ name: 'note-edit', params: { id: String(note.id) } })
     } else {
       saved.value = true
@@ -61,6 +94,36 @@ async function save(): Promise<void> {
     saving.value = false
   }
 }
+
+function insertSuggestion(suggestion: NoteAiSuggestion): void {
+  const text = suggestion.text.trim()
+  if (text === '') return
+  const base = content.value
+  const section = suggestion.section?.trim() ?? ''
+  const sectionResult = section === '' ? null : insertParagraphIntoSection(base, section, text)
+  if (sectionResult === null && hasUnclosedCodeFence(base)) {
+    window.alert('当前笔记里有未闭合的代码块，推荐内容无法安全插入。请先在代码块末尾补上结束标记 ```，或者在代码块前面的小节添加。')
+    return
+  }
+  const result = sectionResult ?? appendParagraph(base, text)
+  content.value = result.content
+  saved.value = false
+  const cursor = result.cursor
+  void nextTick(() => {
+    const editor = editorRef.value
+    if (editor === null) return
+    // 先定位光标再聚焦：直接 focus() 会先把 textarea 滚回上次光标位置（通常是文末），
+    // 之后再 setSelectionRange 并不会把滚动位置带回新增内容处。
+    if (document.activeElement === editor) editor.blur()
+    editor.setSelectionRange(cursor, cursor)
+    editor.focus()
+  })
+}
+
+function goBack(): void {
+  if (isDirty.value && !window.confirm('当前笔记尚未保存，确定返回列表吗？')) return
+  void router.push({ name: 'notes' })
+}
 </script>
 
 <template>
@@ -69,7 +132,7 @@ async function save(): Promise<void> {
       <input v-model="title" class="title" type="text" maxlength="255" placeholder="标题" />
       <div class="head-actions">
         <span v-if="saved" class="muted">已保存</span>
-        <button class="btn" type="button" @click="router.push({ name: 'notes' })">返回列表</button>
+        <button class="btn" type="button" @click="goBack">返回列表</button>
         <button class="btn btn-primary" type="button" :disabled="saving || invalidId" @click="save">
           {{ saving ? '保存中…' : '保存' }}
         </button>
@@ -84,6 +147,7 @@ async function save(): Promise<void> {
         <label class="pane-label" for="note-content">Markdown</label>
         <textarea
           id="note-content"
+          ref="editorRef"
           v-model="content"
           class="editor"
           spellcheck="false"
@@ -97,6 +161,15 @@ async function save(): Promise<void> {
           <p v-else class="muted">暂无内容</p>
         </div>
       </div>
+      <div class="pane recommendation-pane">
+        <span class="pane-label" aria-hidden="true">&nbsp;</span>
+        <AiRecommendationSidebar
+          :title="title"
+          :content="content"
+          :note-id="id"
+          @insert-suggestion="insertSuggestion"
+        />
+      </div>
     </div>
 
     <p class="muted hint">正文渲染已关闭原生 HTML，粘贴的 HTML 片段会按纯文本展示。</p>
@@ -105,7 +178,7 @@ async function save(): Promise<void> {
 
 <style scoped>
 .page {
-  max-width: 1200px;
+  max-width: 1500px;
   margin: 0 auto;
 }
 
@@ -145,8 +218,23 @@ async function save(): Promise<void> {
 
 .panes {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 280px;
   gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1200px) {
+  .panes {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .recommendation-pane {
+    grid-column: 1 / -1;
+  }
+
+  .recommendation-pane > .pane-label {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {
