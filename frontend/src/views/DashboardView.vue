@@ -46,6 +46,11 @@ const detailLoading = ref(false)
 const error = ref('')
 const lastUpdated = ref('—')
 
+/** 断流静默定格：连续两个刷新周期都没有成功拿到新数据时，明确提示数据可能已过期。 */
+const stale = ref(false)
+const consecutiveFailures = ref(0)
+const STALE_AFTER_FAILURES = 2
+
 const autoRefresh = ref(true)
 const intervalSeconds = ref(30)
 let timer: number | null = null
@@ -141,8 +146,15 @@ async function refreshAll(): Promise<void> {
       await loadPersonalDetail()
     }
     lastUpdated.value = formatClock(new Date())
+    consecutiveFailures.value = 0
+    stale.value = false
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : '数据加载失败'
+    consecutiveFailures.value += 1
+    // 失败后旧数字仍留在屏上，连续两次没拿到新数据就显式标记过期，避免“静默定格”。
+    if (consecutiveFailures.value >= STALE_AFTER_FAILURES) {
+      stale.value = true
+    }
   } finally {
     loading.value = false
   }
@@ -197,7 +209,6 @@ function startTimer(): void {
   stopTimer()
   if (!autoRefresh.value) return
   timer = window.setInterval(() => {
-    // 页面不可见时不刷新，避免演示投影切走时白白消耗请求
     if (document.visibilityState === 'hidden') return
     void refreshAll()
   }, intervalSeconds.value * 1000)
@@ -238,6 +249,10 @@ onBeforeUnmount(stopTimer)
     </header>
 
     <p v-if="error !== ''" class="dash__error">{{ error }}</p>
+    <p v-if="stale" class="dash__stale" role="alert">
+      数据可能已过期：连续 {{ consecutiveFailures }} 次刷新失败，当前展示的是上次成功的数据
+      （更新于 {{ lastUpdated }}），可点「立即刷新」重试。
+    </p>
 
     <section class="dash__kpis" aria-label="资源总览">
       <article class="kpi">
@@ -471,6 +486,16 @@ onBeforeUnmount(stopTimer)
   color: var(--danger);
   background: var(--danger-soft);
   border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
+  border-radius: var(--radius);
+}
+
+.dash__stale {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--warning, #8a6d1a);
+  background: var(--warning-soft, #fdf6e3);
+  border: 1px solid color-mix(in srgb, var(--warning, #d4a72c) 30%, transparent);
   border-radius: var(--radius);
 }
 

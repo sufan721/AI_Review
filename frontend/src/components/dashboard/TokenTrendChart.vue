@@ -19,6 +19,8 @@ const props = defineProps<{
 const host = ref<HTMLDivElement | null>(null)
 let chart: EChartsType | null = null
 let observer: ResizeObserver | null = null
+/** 只在首次渲染播放入场动画；后续轮询更新禁掉动画，避免数据一刷新就整图重播。 */
+let hasRendered = false
 
 /** 主题色从 CSS 变量读取，保证图表与项目暖色体系一致，不在这里写死色值。 */
 function token(name: string, fallback: string): string {
@@ -26,13 +28,16 @@ function token(name: string, fallback: string): string {
   return value === '' ? fallback : value
 }
 
-function buildOption(): EChartsCoreOption {
+function buildOption(animate: boolean): EChartsCoreOption {
   const accent = token('--accent', '#2c5570')
   const subtle = token('--fg-subtle', '#7b7266')
   const border = token('--border', '#e5ded1')
   const fg = token('--fg', '#1f1b16')
 
   return {
+    animation: animate,
+    animationDuration: animate ? 600 : 0,
+    animationDurationUpdate: animate ? 300 : 0,
     grid: { left: 8, right: 8, top: 32, bottom: 4, containLabel: true },
     tooltip: {
       trigger: 'axis',
@@ -122,7 +127,11 @@ function buildOption(): EChartsCoreOption {
 
 function render(): void {
   if (chart === null) return
-  chart.setOption(buildOption(), true)
+  // 只在第一次真正画出数据时播放入场动画；空数据阶段不占掉这次动画，
+  // 之后轮询/切换粒度一律禁掉动画，避免“数据一刷新整图重播”。
+  const hasData = props.points.length > 0
+  chart.setOption(buildOption(!hasRendered && hasData), true)
+  if (hasData) hasRendered = true
 }
 
 onMounted(() => {
