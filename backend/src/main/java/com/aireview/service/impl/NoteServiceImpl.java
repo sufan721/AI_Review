@@ -119,6 +119,15 @@ public class NoteServiceImpl implements NoteService {
         note.setContent(request.content() == null ? "" : request.content());
         note.setSearchVersion(1L);
         noteMapper.insert(note);
+        // MySQL 重启后 AUTO_INCREMENT 会回退到 max(id)+1，被删过的 id 可能被新笔记复用；
+        // 若该 id 还留着历史 tombstone，初始版本 1 会被 ES 的版本守卫拒绝，笔记将永远搜不到。
+        // 这里把新笔记的起点版本抬到历史墓碑之上，保证「新笔记」在检索副本里一定可见。
+        Long staleVersion = tombstoneMapper.findVersion(note.getId());
+        if (staleVersion != null && staleVersion >= note.getSearchVersion()) {
+            long bumped = staleVersion + 1;
+            noteMapper.bumpSearchVersion(note.getId(), bumped);
+            note.setSearchVersion(bumped);
+        }
         // 笔记不自动进 Milvus（保持 PENDING），但立即同步到全文搜索副本
         Note fresh = noteMapper.selectById(note.getId());
         noteSearchService.upsert(fresh);

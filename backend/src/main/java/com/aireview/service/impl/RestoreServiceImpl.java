@@ -11,6 +11,7 @@ import com.aireview.index.ResourceType;
 import com.aireview.mapper.DocumentMapper;
 import com.aireview.mapper.NoteMapper;
 import com.aireview.persistence.RestoreWriter;
+import com.aireview.search.NoteSearchService;
 import com.aireview.service.BackupService;
 import com.aireview.service.RestoreService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -33,16 +34,19 @@ public class RestoreServiceImpl implements RestoreService {
     private final NoteMapper noteMapper;
     private final DocumentMapper documentMapper;
     private final IndexingService indexingService;
+    private final NoteSearchService noteSearchService;
     private final TaskExecutor backupExecutor;
 
     public RestoreServiceImpl(BackupService backupService, RestoreWriter restoreWriter,
         NoteMapper noteMapper, DocumentMapper documentMapper, IndexingService indexingService,
+        NoteSearchService noteSearchService,
         @Qualifier("backupTaskExecutor") TaskExecutor backupExecutor) {
         this.backupService = backupService;
         this.restoreWriter = restoreWriter;
         this.noteMapper = noteMapper;
         this.documentMapper = documentMapper;
         this.indexingService = indexingService;
+        this.noteSearchService = noteSearchService;
         this.backupExecutor = backupExecutor;
     }
 
@@ -74,6 +78,9 @@ public class RestoreServiceImpl implements RestoreService {
         for (Document document : documents) {
             schedule(() -> indexingService.indexNow(ResourceType.DOCUMENT, document.getId(), document.getUserId()));
         }
+        // 全文搜索副本也按恢复后的数据重建：归档回滚可能把笔记恢复到更低版本，
+        // ES 里残留的更高版本 tombstone 不会自己消失，不重建就会搜不到这些笔记
+        schedule(() -> noteSearchService.rebuildAll());
         log.info("恢复完成：{} 行，已安排 {} 个资料重建索引", result.restoredRows(), result.reindexScheduled());
         return result;
     }

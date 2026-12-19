@@ -95,6 +95,22 @@ public class NoteSearchService {
         }
     }
 
+    /**
+     * 运维重建专用：以 MySQL 为准无条件覆盖 ES 文档，绕过「只允许更高版本覆盖」守卫。
+     *
+     * <p>数据库被重置/快照回滚后，ES 里可能残留更高版本的 tombstone，正常 upsert 会因版本
+     * 比较被 noop，导致重建也修不好；全量重建是管理员显式触发、以 DB 为唯一事实来源的场景，
+     * 必须能覆盖旧副本，否则搜索会永久缺失这些笔记。
+     */
+    private void indexForce(NoteSearchDoc doc) {
+        try {
+            client.index(i -> i.index(properties.indexName()).id(String.valueOf(doc.noteId()))
+                .document(doc));
+        } catch (IOException | RuntimeException e) {
+            log.warn("Elasticsearch 笔记重建写入失败 noteId={}", doc.noteId(), e);
+        }
+    }
+
     public NoteSearchPage search(long userId, String keyword, Boolean pinned, Boolean archived, long page, long size) {
         try {
             ensureIndex();
@@ -203,7 +219,7 @@ public class NoteSearchService {
     }
 
     /**
-     * 全量重建：不清空、先按 MySQL 逐批 upsert，再对账清理孤儿。
+     * 全量重建：不清空、先按 MySQL 逐批强制写入文档（忽略 ES 版本守卫），再对账清理孤儿。
      * 可重复执行、幂等；搜索副本在重建期间可能有短暂缺失（交付限制）。
      */
     public RebuildResult rebuildAll() {
@@ -215,7 +231,7 @@ public class NoteSearchService {
                 Wrappers.<Note>lambdaQuery().orderByAsc(Note::getId));
             if (page.getRecords().isEmpty()) break;
             for (Note note : page.getRecords()) {
-                upsert(toDoc(note));
+                indexForce(toDoc(note));
                 upserted++;
             }
             if (page.getRecords().size() < BATCH_SIZE) break;

@@ -3,11 +3,15 @@ package com.aireview.search;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.aireview.dto.NoteCreateRequest;
 import com.aireview.dto.NoteRecommendationRequest;
 import com.aireview.dto.NoteRecommendationVO;
 import com.aireview.entity.Note;
 import com.aireview.mapper.NoteMapper;
+import com.aireview.mapper.NoteTombstoneMapper;
+import com.aireview.service.impl.NoteServiceImpl;
 import com.aireview.support.AbstractIntegrationTest;
+import com.aireview.util.UserContext;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +55,12 @@ class NoteSearchServiceTest extends AbstractIntegrationTest {
 
     @Autowired
     private NoteRecommendationService recommendationService;
+
+    @Autowired
+    private NoteTombstoneMapper tombstoneMapper;
+
+    @Autowired
+    private NoteServiceImpl noteService;
 
     @BeforeEach
     void resetSearch() throws Exception {
@@ -150,6 +160,41 @@ class NoteSearchServiceTest extends AbstractIntegrationTest {
     void recommendationNeedsEnoughText() {
         assertThat(recommendationService.recommend(100,
             new NoteRecommendationRequest(null, "短", "短", 5))).isEmpty();
+    }
+
+    @Test
+    void rebuildOverridesHigherVersionTombstone() throws Exception {
+        Note n = insertNote(100, "网络", "计算机网络");
+        service.upsert(n);
+        // 模拟数据库重置/回滚后 ES 残留了更高版本的删除标记：正常 upsert 会被版本守卫拒绝
+        service.delete(n.getId(), 5);
+        refresh();
+        assertThat(getDoc(n.getId()).deleted()).isTrue();
+
+        service.rebuildAll();
+        refresh();
+
+        NoteSearchDoc doc = getDoc(n.getId());
+        assertThat(doc.deleted()).isFalse();
+        assertThat(doc.searchVersion()).isEqualTo(1);
+    }
+
+    @Test
+    void createdNoteStartsAboveStaleTombstoneWhenIdReused() throws Exception {
+        // 用例 TRUNCATE 后新笔记会拿到 id=1；先放一个更高版本的历史墓碑，模拟 MySQL 重启后 id 被复用
+        tombstoneMapper.upsert(1, 5);
+        UserContext.set(100L);
+        try {
+            noteService.create(new NoteCreateRequest("网络", "计算机网络"));
+        } finally {
+            UserContext.clear();
+        }
+        refresh();
+
+        NoteSearchDoc doc = getDoc(1);
+        assertThat(doc.deleted()).isFalse();
+        assertThat(doc.searchVersion()).isGreaterThan(5);
+        assertThat(service.search(100, "网络", null, null, 1, 20).noteIds()).contains(1L);
     }
 
     private Note insertNote(long userId, String title, String content) {
