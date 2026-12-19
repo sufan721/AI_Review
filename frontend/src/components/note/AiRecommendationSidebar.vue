@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { noteApi } from '../../api/note'
 import MarkdownRenderer from '../markdown/MarkdownRenderer.vue'
-import type { NoteAiSuggestion } from '../../types/note'
+import type { NoteAiSuggestion, SectionPreference } from '../../types/note'
 import { toPlainSummary } from '../../utils/markdown'
 import { extractHeadings, sectionPath } from '../../utils/markdownSections'
 
@@ -26,9 +26,17 @@ const suggestions = ref<NoteAiSuggestion[]>([])
 const loading = ref(false)
 const error = ref('')
 const activeSuggestion = ref<NoteAiSuggestion | null>(null)
+const preferences = ref<SectionPreference[]>([])
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | null = null
 let requestSeq = 0
+
+const MAX_PREFERENCE_ROWS = 3
+const preferenceText = computed(() =>
+  preferences.value.slice(0, MAX_PREFERENCE_ROWS)
+    .map((item) => `${item.section}（${item.insertCount} 次）`)
+    .join('、'),
+)
 
 const ready = computed(() => `${props.title.trim()}${props.content.trim()}`.length >= MIN_QUERY_LENGTH)
 const stateText = computed(() => {
@@ -103,9 +111,32 @@ async function fetchSuggestions(seq: number): Promise<void> {
 
 function refreshAi(): void {
   if (!ready.value || loading.value) return
+  void trackFeedback('REFRESH', null)
   clearSuggestions()
   loading.value = true
   void fetchSuggestions(requestSeq)
+}
+
+/** 行为采集：旁路调用，失败静默，绝不影响推荐主流程；返回 Promise 便于需要时等待写入完成。 */
+async function trackFeedback(action: 'VIEWED' | 'INSERTED' | 'REFRESH', suggestion: NoteAiSuggestion | null): Promise<void> {
+  try {
+    await noteApi.recommendationFeedback({
+      noteId: props.noteId,
+      section: suggestion?.section?.trim() ?? '',
+      suggestionText: (suggestion?.text ?? '').slice(0, 500),
+      action,
+    })
+  } catch {
+    // 采集失败无需提示用户
+  }
+}
+
+async function loadPreferences(): Promise<void> {
+  try {
+    preferences.value = await noteApi.recommendationPreferenceSummary()
+  } catch {
+    preferences.value = []
+  }
 }
 
 function previewText(text: string): string {
@@ -118,6 +149,7 @@ function targetLabel(suggestion: NoteAiSuggestion | null): string {
 }
 
 function openSuggestion(suggestion: NoteAiSuggestion): void {
+  void trackFeedback('VIEWED', suggestion)
   activeSuggestion.value = suggestion
 }
 
@@ -125,13 +157,16 @@ function closeSuggestion(): void {
   activeSuggestion.value = null
 }
 
-function insertSuggestion(suggestion: NoteAiSuggestion): void {
+async function insertSuggestion(suggestion: NoteAiSuggestion): Promise<void> {
+  // 先把建议插入正文，再等待行为上报完成，避免“偏好汇总”查询早于 INSERTED 写入。
   emit('insert-suggestion', suggestion)
+  await trackFeedback('INSERTED', suggestion)
+  await loadPreferences()
 }
 
 function insertActiveSuggestion(): void {
   if (activeSuggestion.value === null) return
-  insertSuggestion(activeSuggestion.value)
+  void insertSuggestion(activeSuggestion.value)
   closeSuggestion()
 }
 
@@ -141,7 +176,10 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  void loadPreferences()
+})
 watch(() => [props.title, props.content, props.noteId], scheduleAi, { immediate: true })
 
 onBeforeUnmount(() => {
@@ -160,6 +198,9 @@ onBeforeUnmount(() => {
       </span>
     </header>
     <p class="recommend-hint">{{ reasonText }}</p>
+    <p v-if="preferenceText !== ''" class="recommend-pref">
+      插入偏好（用于下次推荐）：{{ preferenceText }}
+    </p>
 
     <section class="recommend-section">
       <h3 class="recommend-section-title">笔记灵感</h3>
@@ -265,6 +306,7 @@ onBeforeUnmount(() => {
 
 .recommend-head,
 .recommend-hint,
+.recommend-pref,
 .recommend-section-title,
 .ai-actions,
 .ai-note {
@@ -313,6 +355,14 @@ onBeforeUnmount(() => {
   color: var(--fg-muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.recommend-pref {
+  margin: 0;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .recommend-section {

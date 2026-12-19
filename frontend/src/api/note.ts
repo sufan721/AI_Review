@@ -7,6 +7,8 @@ import type {
   NotePayload,
   NoteQuery,
   NoteSummary,
+  RecommendationFeedback,
+  SectionPreference,
 } from '../types/note'
 
 function toSearchParams(query: NoteQuery): string {
@@ -35,4 +37,8 @@ export const noteApi = {
       body: JSON.stringify(payload),
       signal,
     }),
+  recommendationFeedback: (payload: RecommendationFeedback) =>
+    post<null>('/api/notes/recommendation-feedback', payload),
+  recommendationPreferenceSummary: () =>
+    request<SectionPreference[]>('/api/notes/recommendation-feedback/summary'),
 }

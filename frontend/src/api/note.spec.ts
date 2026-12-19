@@ -86,4 +86,30 @@ describe('noteApi', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('/api/notes/7/archive')
     expect(fetchMock.mock.calls[1][1].method).toBe('PATCH')
   })
+
+  it('posts recommendation feedback as JSON', async () => {
+    const fetchMock = mockFetch()
+    const payload = {
+      noteId: 7,
+      section: '2.4 校验码',
+      suggestionText: '建议片段',
+      action: 'INSERTED' as const,
+    }
+
+    await noteApi.recommendationFeedback(payload)
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/notes/recommendation-feedback')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual(payload)
+  })
+
+  it('loads recommendation preference summary', async () => {
+    const fetchMock = mockFetch()
+
+    await noteApi.recommendationPreferenceSummary()
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/notes/recommendation-feedback/summary')
+    expect(fetchMock.mock.calls[0][1].method).toBeUndefined()
+  })
 })

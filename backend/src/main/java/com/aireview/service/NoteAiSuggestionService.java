@@ -6,6 +6,8 @@ import com.aireview.dto.NoteAiSuggestionRequest;
 import com.aireview.dto.NoteAiSuggestionVO;
 import com.aireview.dto.NoteRecommendationRequest;
 import com.aireview.dto.NoteRecommendationVO;
+import com.aireview.dto.RecommendationFeedbackRequest;
+import com.aireview.dto.SectionPreference;
 import com.aireview.index.IndexingException;
 import com.aireview.index.ModelClientProvider;
 import com.aireview.search.NoteRecommendationService;
@@ -51,12 +53,15 @@ public class NoteAiSuggestionService {
 
     private final ModelClientProvider modelClientProvider;
     private final NoteRecommendationService noteRecommendationService;
+    private final NoteRecommendationFeedbackService noteRecommendationFeedbackService;
     private final ObjectMapper objectMapper;
 
     public NoteAiSuggestionService(ModelClientProvider modelClientProvider,
-        NoteRecommendationService noteRecommendationService, ObjectMapper objectMapper) {
+        NoteRecommendationService noteRecommendationService,
+        NoteRecommendationFeedbackService noteRecommendationFeedbackService, ObjectMapper objectMapper) {
         this.modelClientProvider = modelClientProvider;
         this.noteRecommendationService = noteRecommendationService;
+        this.noteRecommendationFeedbackService = noteRecommendationFeedbackService;
         this.objectMapper = objectMapper;
     }
 
@@ -75,7 +80,10 @@ public class NoteAiSuggestionService {
         List<NoteRecommendationVO> references = noteRecommendationService.recommend(userId,
             new NoteRecommendationRequest(request.noteId(), title, content, REFERENCE_LIMIT));
 
-        String userPrompt = buildUserPrompt(title, content, references, headings);
+        // 特征实时计算：把用户近期最常「添加」的小节偏好带入本次生成，反馈不足时为空、不干预。
+        List<SectionPreference> preferences = noteRecommendationFeedbackService.applicablePreferences(userId);
+
+        String userPrompt = buildUserPrompt(title, content, references, headings, preferences);
         String raw;
         try {
             raw = modelClientProvider.chatWithSystem(SYSTEM_PROMPT.formatted(count), userPrompt,
@@ -84,11 +92,21 @@ public class NoteAiSuggestionService {
             log.warn("AI 笔记建议生成失败: {}", exception.getMessage());
             throw new BusinessException(ResultCode.UPSTREAM_UNAVAILABLE, "推荐暂时不可用，请稍后重试");
         }
-        return parseSuggestions(raw, count, headings);
+        List<NoteAiSuggestionVO> suggestions = parseSuggestions(raw, count, headings);
+        recordShown(userId, request.noteId(), suggestions);
+        return suggestions;
+    }
+
+    /** 曝光是行为采集的一环：生成成功后逐条落库，失败只记日志，不阻断返回。 */
+    private void recordShown(long userId, Long noteId, List<NoteAiSuggestionVO> suggestions) {
+        for (NoteAiSuggestionVO suggestion : suggestions) {
+            noteRecommendationFeedbackService.record(userId, new RecommendationFeedbackRequest(
+                noteId, suggestion.section(), suggestion.text(), NoteRecommendationFeedbackService.ACTION_SHOWN));
+        }
     }
 
     private String buildUserPrompt(String title, String content, List<NoteRecommendationVO> references,
-        List<String> headings) {
+        List<String> headings, List<SectionPreference> preferences) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("当前笔记标题：").append(title).append("\n\n");
         prompt.append("当前笔记正文：\n").append(truncate(content)).append("\n");
@@ -99,6 +117,14 @@ public class NoteAiSuggestionService {
             for (String heading : headings) {
                 prompt.append("- ").append(heading).append("\n");
             }
+        }
+        if (!preferences.isEmpty()) {
+            prompt.append("\n用户近期更常把建议插入到这些小节（按次数）：\n");
+            for (SectionPreference preference : preferences) {
+                prompt.append("- ").append(preference.section())
+                    .append("（").append(preference.insertCount()).append(" 次）\n");
+            }
+            prompt.append("若这些小节出现在“可用小节”中，请优先为它们生成建议；否则忽略。\n");
         }
         if (!references.isEmpty()) {
             prompt.append("\n相关旧笔记（仅供参考）：\n");

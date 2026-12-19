@@ -52,3 +52,19 @@ export type NoteAiSuggestion = {
   text: string
   section: string | null
 }
+
+/** 推荐行为：曝光 / 查看详情 / 添加 / 换一批。 */
+export type RecommendationFeedbackAction = 'SHOWN' | 'VIEWED' | 'INSERTED' | 'REFRESH'
+
+export type RecommendationFeedback = {
+  noteId: number | null
+  section: string
+  suggestionText: string
+  action: RecommendationFeedbackAction
+}
+
+/** 用户近期最常「添加」建议的目标小节统计。 */
+export type SectionPreference = {
+  section: string
+  insertCount: number
+}

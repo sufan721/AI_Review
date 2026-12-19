@@ -9,8 +9,11 @@ import com.aireview.dto.NoteQueryRequest;
 import com.aireview.dto.NoteSummaryVO;
 import com.aireview.dto.NoteUpdateRequest;
 import com.aireview.dto.NoteVO;
+import com.aireview.dto.RecommendationFeedbackRequest;
+import com.aireview.dto.SectionPreference;
 import com.aireview.logging.OperationLog;
 import com.aireview.service.NoteAiSuggestionService;
+import com.aireview.service.NoteRecommendationFeedbackService;
 import com.aireview.service.NoteService;
 import com.aireview.util.UserContext;
 import jakarta.validation.Valid;
@@ -30,10 +33,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class NoteController {
     private final NoteService noteService;
     private final NoteAiSuggestionService noteAiSuggestionService;
+    private final NoteRecommendationFeedbackService noteRecommendationFeedbackService;
 
-    public NoteController(NoteService noteService, NoteAiSuggestionService noteAiSuggestionService) {
+    public NoteController(NoteService noteService, NoteAiSuggestionService noteAiSuggestionService,
+        NoteRecommendationFeedbackService noteRecommendationFeedbackService) {
         this.noteService = noteService;
         this.noteAiSuggestionService = noteAiSuggestionService;
+        this.noteRecommendationFeedbackService = noteRecommendationFeedbackService;
     }
 
     @GetMapping
@@ -44,6 +50,19 @@ public class NoteController {
     @PostMapping("/ai-suggestions")
     public Result<List<NoteAiSuggestionVO>> aiSuggestions(@Valid @RequestBody NoteAiSuggestionRequest request) {
         return Result.ok(noteAiSuggestionService.suggest(UserContext.require(), request));
+    }
+
+    /** 上报一条推荐行为（查看 / 添加 / 换一批），用于行为采集与特征计算。 */
+    @PostMapping("/recommendation-feedback")
+    public Result<Void> recordRecommendationFeedback(@Valid @RequestBody RecommendationFeedbackRequest request) {
+        noteRecommendationFeedbackService.record(UserContext.require(), request);
+        return Result.ok();
+    }
+
+    /** 查询本人近期「添加」偏好，便于在界面验证特征实时计算的效果。 */
+    @GetMapping("/recommendation-feedback/summary")
+    public Result<List<SectionPreference>> recommendationPreferenceSummary() {
+        return Result.ok(noteRecommendationFeedbackService.applicablePreferences(UserContext.require()));
     }
 
     @PostMapping
