@@ -1,6 +1,15 @@
 import { del, patch, post, put, request } from './request'
 import type { PageResult } from '../types/api'
-import type { Note, NotePayload, NoteQuery, NoteSummary } from '../types/note'
+import type {
+  Note,
+  NoteAiSuggestion,
+  NoteAiSuggestionQuery,
+  NotePayload,
+  NoteQuery,
+  NoteSummary,
+  RecommendationFeedback,
+  SectionPreference,
+} from '../types/note'
 
 function toSearchParams(query: NoteQuery): string {
   const params = new URLSearchParams()
@@ -22,4 +31,14 @@ export const noteApi = {
   togglePin: (id: number) => patch<Note>(`/api/notes/${id}/pin`),
   toggleArchive: (id: number) => patch<Note>(`/api/notes/${id}/archive`),
   reindex: (id: number) => post<Note>(`/api/notes/${id}/reindex`),
+  aiSuggestions: (payload: NoteAiSuggestionQuery, signal?: AbortSignal) =>
+    request<NoteAiSuggestion[]>('/api/notes/ai-suggestions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
+  recommendationFeedback: (payload: RecommendationFeedback) =>
+    post<null>('/api/notes/recommendation-feedback', payload),
+  recommendationPreferenceSummary: () =>
+    request<SectionPreference[]>('/api/notes/recommendation-feedback/summary'),
 }

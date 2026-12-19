@@ -398,3 +398,17 @@ CREATE TABLE IF NOT EXISTS `sys_operation_log` (
   KEY `idx_op_module_created` (`module`, `created_at`),
   KEY `idx_op_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志';
+
+-- 推荐行为事件：记录用户对「笔记灵感 / 实时推荐」的操作（migration 009）
+CREATE TABLE IF NOT EXISTS `note_recommendation_event` (
+  `id`              BIGINT       NOT NULL AUTO_INCREMENT,
+  `user_id`         BIGINT       NOT NULL COMMENT '触发用户',
+  `note_id`         BIGINT       DEFAULT NULL COMMENT '正在编辑的笔记；新建未保存时为 NULL',
+  `section`         VARCHAR(255) NOT NULL DEFAULT '' COMMENT '建议目标小节；空串表示笔记末尾',
+  `suggestion_text` VARCHAR(500) NOT NULL DEFAULT '' COMMENT '建议片段（行为对应的建议标识）',
+  `action`          VARCHAR(16)  NOT NULL COMMENT 'SHOWN 曝光 / VIEWED 查看 / INSERTED 添加 / REFRESH 换一批',
+  `created_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_rec_event_user_action` (`user_id`, `action`, `created_at`),
+  KEY `idx_rec_event_user_time` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='推荐行为事件';

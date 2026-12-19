@@ -38,6 +38,7 @@ class NoteControllerTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void resetData() throws Exception {
+        jdbcTemplate.execute("TRUNCATE TABLE `note_recommendation_event`");
         jdbcTemplate.execute("TRUNCATE TABLE `note`");
         jdbcTemplate.execute("TRUNCATE TABLE `sys_user_role`");
         jdbcTemplate.execute("TRUNCATE TABLE `user`");
@@ -253,12 +254,62 @@ class NoteControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void recommendationFeedbackSummarizesInsertedBySectionWithThresholdAndWindow() throws Exception {
+        recordRecommendationFeedback(aliceToken, "2.4 校验码", "第一次", "INSERTED");
+        recordRecommendationFeedback(aliceToken, "2.4 校验码", "第二次", "INSERTED");
+        recordRecommendationFeedback(aliceToken, "1.2 计算机性能指标", "只有一次", "INSERTED");
+
+        mockMvc.perform(get("/api/notes/recommendation-feedback/summary")
+                .header("Authorization", bearer(aliceToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(1))
+            .andExpect(jsonPath("$.data[0].section").value("2.4 校验码"))
+            .andExpect(jsonPath("$.data[0].insertCount").value(2));
+
+        // 偏好按用户隔离：bob 看不到 alice 的插入行为
+        mockMvc.perform(get("/api/notes/recommendation-feedback/summary")
+                .header("Authorization", bearer(bobToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(0));
+
+        // 超过 7 天窗口的插入不参与偏好统计
+        recordRecommendationFeedback(aliceToken, "旧小节", "旧一", "INSERTED");
+        recordRecommendationFeedback(aliceToken, "旧小节", "旧二", "INSERTED");
+        jdbcTemplate.update("UPDATE note_recommendation_event SET created_at = DATE_SUB(NOW(), INTERVAL 8 DAY) "
+            + "WHERE `section` = ?", "旧小节");
+
+        mockMvc.perform(get("/api/notes/recommendation-feedback/summary")
+                .header("Authorization", bearer(aliceToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(1))
+            .andExpect(jsonPath("$.data[0].section").value("2.4 校验码"));
+    }
+
+    @Test
+    void unsupportedRecommendationFeedbackActionIsRejected() throws Exception {
+        mockMvc.perform(post("/api/notes/recommendation-feedback")
+                .header("Authorization", bearer(aliceToken))
+                .contentType(APPLICATION_JSON)
+                .content(feedbackBody("2.4 校验码", "非法动作", "UNKNOWN")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
     void noteEndpointsRequireAuthentication() throws Exception {
         mockMvc.perform(get("/api/notes"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(401));
 
         mockMvc.perform(post("/api/notes").contentType(APPLICATION_JSON).content(noteBody("t", "c")))
+            .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/notes/recommendation-feedback")
+                .contentType(APPLICATION_JSON)
+                .content(feedbackBody("2.4 校验码", "未登录", "INSERTED")))
+            .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/notes/recommendation-feedback/summary"))
             .andExpect(status().isUnauthorized());
     }
 
@@ -270,6 +321,24 @@ class NoteControllerTest extends AbstractIntegrationTest {
                 .content(noteBody("标".repeat(256), "正文")))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(400));
+    }
+
+    private void recordRecommendationFeedback(String token, String section, String suggestionText, String action)
+        throws Exception {
+        mockMvc.perform(post("/api/notes/recommendation-feedback")
+                .header("Authorization", bearer(token))
+                .contentType(APPLICATION_JSON)
+                .content(feedbackBody(section, suggestionText, action)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0));
+    }
+
+    private String feedbackBody(String section, String suggestionText, String action) {
+        return objectMapper.createObjectNode()
+            .put("section", section)
+            .put("suggestionText", suggestionText)
+            .put("action", action)
+            .toString();
     }
 
     private JsonNode createNote(String token, String title, String content) throws Exception {

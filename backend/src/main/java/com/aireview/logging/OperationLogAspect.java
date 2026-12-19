@@ -109,6 +109,8 @@ public class OperationLogAspect {
             entry.setUserAgent(request == null ? null : truncate(sanitize(request.getHeader("User-Agent")),
                 MAX_USER_AGENT_LENGTH));
             entry.setDurationMs(System.currentTimeMillis() - startedAt);
+            // 从 MDC 取出本次请求的 traceId（由 RequestLoggingFilter 写入），
+            // 使操作日志与运行日志同一条链路，排查时可按 traceId 两边对照
             entry.setTraceId(truncate(MDC.get(RequestLoggingFilter.TRACE_ID_MDC_KEY), MAX_TRACE_ID_LENGTH));
             entry.setCreatedAt(LocalDateTime.now());
             operationLogService.record(entry);

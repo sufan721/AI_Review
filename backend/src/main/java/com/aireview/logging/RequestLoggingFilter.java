@@ -34,6 +34,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(RequestLoggingFilter.class);
 
     static final String TRACE_ID_HEADER = "X-Trace-Id";
+    // MDC 的 key，需与 logback 格式中的 %X{traceId} 保持一致
     static final String TRACE_ID_MDC_KEY = "traceId";
 
     private static final int MAX_TRACE_ID_LENGTH = 64;
@@ -59,6 +60,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
         FilterChain filterChain) throws ServletException, IOException {
         String traceId = resolveTraceId(request);
+        // ① 入口：把 traceId 放进 MDC（线程随身本子），之后本线程所有日志自动带上它
         MDC.put(TRACE_ID_MDC_KEY, traceId);
         long start = System.currentTimeMillis();
         boolean chainFailed = false;
@@ -72,7 +74,8 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         } finally {
             long durationMs = System.currentTimeMillis() - start;
             logRequest(traceId, request, response, durationMs, chainFailed);
-            // 线程复用，必须清理 MDC，防止 traceId 串线
+            // ② 出口：finally 保证无论成功还是抛异常都会执行清理；
+            //    线程由线程池复用，不移除 MDC 会让下一个请求串到上一个请求的 traceId
             MDC.remove(TRACE_ID_MDC_KEY);
         }
     }

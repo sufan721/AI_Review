@@ -99,6 +99,7 @@
 | `knowledge_base` | 知识库 |
 | `knowledge_base_member` | 知识库成员（OWNER/EDITOR/VIEWER） |
 | `knowledge_base_resource` | 知识库资料关联 |
+| `note_recommendation_event` | 推荐行为事件（曝光/查看/添加/换一批），用于小节插入偏好；不进入快照备份 |
 
 > 认证相关表（`user` 扩展字段与 `sys_*`、`sys_login_log`）的建表语句位于 `docs/sql/schema.sql`。
 >
@@ -221,9 +222,25 @@ CREATE TABLE `knowledge_base_resource` (
   UNIQUE KEY `uk_kb_resource` (`knowledge_base_id`, `resource_type`, `resource_id`),
   KEY `idx_resource` (`resource_type`, `resource_id`)
 ) ENGINE=InnoDB COMMENT='知识库资料关联';
+
+-- 推荐行为事件（曝光/查看/添加/换一批，用于插入偏好统计）
+CREATE TABLE `note_recommendation_event` (
+  `id`              BIGINT       NOT NULL AUTO_INCREMENT,
+  `user_id`         BIGINT       NOT NULL COMMENT '触发用户',
+  `note_id`         BIGINT       DEFAULT NULL COMMENT '正在编辑的笔记；新建未保存时为 NULL',
+  `section`         VARCHAR(255) NOT NULL DEFAULT '' COMMENT '建议目标小节；空串表示笔记末尾',
+  `suggestion_text` VARCHAR(500) NOT NULL DEFAULT '' COMMENT '建议片段（行为对应的建议标识）',
+  `action`          VARCHAR(16)  NOT NULL COMMENT 'SHOWN 曝光 / VIEWED 查看 / INSERTED 添加 / REFRESH 换一批',
+  `created_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_rec_event_user_action` (`user_id`, `action`, `created_at`),
+  KEY `idx_rec_event_user_time` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='推荐行为事件';
 ```
 
 > 建表脚本统一放入 `docs/sql/schema.sql`，随仓库交付。
+>
+> `note_recommendation_event` 是推荐行为埋点，属于可丢弃数据，不进入 `BackupTables.ALL` 快照；恢复历史归档不会要求该表数据。
 
 ### 3.3 关系说明
 
