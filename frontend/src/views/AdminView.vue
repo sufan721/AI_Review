@@ -402,7 +402,7 @@ async function doRestore(): Promise<void> {
     await persistence.startRestore(id)
     restoreOpen.value = false
     restoreTarget.value = null
-    notice.value = '恢复完成，向量索引已在后台重建'
+    notice.value = '数据恢复完成，索引重建已安排；失败请查看日志和索引状态'
   })
 }
 
@@ -1022,8 +1022,13 @@ onUnmounted(() => persistence.cancelPolling())
             </div>
             <div class="card__body form-stack">
               <p class="modal__hint">
-                将用 <code>{{ restoreTarget.fileName }}</code> 覆盖当前 18 张业务表。
+                将用 <code>{{ restoreTarget.fileName }}</code> 覆盖快照包含的业务表。
                 系统会先自动生成一份「恢复前」快照作为回退点；恢复期间请勿操作实例。
+              </p>
+              <p class="form-error" role="alert">
+                恢复会覆盖用户表，但保留未纳入快照的聊天、用量和推荐行为数据。
+                跨环境恢复或用户 ID 被复用时，这些数据可能归属错误或被其他用户访问。
+                恢复前快照也不包含这些数据，请先核对账户与用户 ID 的对应关系并单独备份。
               </p>
               <label class="field">
                 <span>输入 RESTORE 确认</span>
