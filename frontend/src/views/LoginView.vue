@@ -1,4 +1,4 @@
-<!-- 登录认证--前端：账号登录、验证码、密码找回与令牌续期入口。 -->
+<!-- 登录认证--前端：用户名和密码登录入口。 -->
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
