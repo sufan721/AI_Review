@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -61,6 +62,20 @@ class ComposeSearchConfigTest(unittest.TestCase):
                     and volume["target"] == "/app/data/attachments"
                     for volume in config["services"]["backend"]["volumes"]
                 ))
+
+    def test_nginx_upload_limits_cover_backend_file_limits(self):
+        config = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+        for endpoint, minimum in (("attachments", 201), ("documents", 3)):
+            with self.subTest(endpoint=endpoint):
+                match = re.search(
+                    rf"location\s*=\s*/api/{endpoint}\s*\{{([^}}]*)\}}", config
+                )
+                self.assertIsNotNone(match)
+                block = match.group(1)
+                limit = re.search(r"client_max_body_size\s+(\d+)m\s*;", block)
+                self.assertIsNotNone(limit)
+                self.assertGreaterEqual(int(limit.group(1)), minimum)
+                self.assertIn("proxy_pass http://backend:8080;", block)
 
 
 @unittest.skipUnless(BASH, "bash is required for offline bundle tests")
