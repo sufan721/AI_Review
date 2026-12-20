@@ -3,6 +3,7 @@ package com.aireview.search;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.Result;
+import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.TextQueryType;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
@@ -38,8 +39,6 @@ import org.springframework.web.util.HtmlUtils;
 public class NoteSearchService {
     private static final Logger log = LoggerFactory.getLogger(NoteSearchService.class);
 
-    /** 全量对账单次扫描上限；超量需上 scroll/search_after（本轮不实现，预留）。 */
-    private static final int SCAN_SIZE = 10000;
     private static final int BATCH_SIZE = 500;
 
     private final ElasticsearchClient client;
@@ -230,7 +229,7 @@ public class NoteSearchService {
      * 全量重建：不清空、先按 MySQL 逐批强制写入文档（忽略 ES 版本守卫），再对账清理孤儿。
      * 可重复执行、幂等；搜索副本在重建期间可能有短暂缺失（交付限制）。
      */
-    // 全文检索--1：按 MySQL 重建索引并对账；当前对账有扫描上限。
+    // 全文检索--1：按 MySQL 重建索引并对账。
     public RebuildResult rebuildAll() {
         ensureIndex();
         long upserted = 0;
@@ -255,42 +254,59 @@ public class NoteSearchService {
      * 孤儿对账：ES 里存在、但 MySQL 已无该 id 的内容文档 → 写版本化 tombstone（不物理删除）。
      * 删除版本优先取账本 {@code note_tombstone}，无账本时按 ES 现有版本 + 1 兜底。
      */
+    // 全文检索--2：对账按 noteId 使用 search_after；普通用户搜索仍使用分页查询。
     private long reconcileOrphans() {
         long orphaned = 0;
+        List<FieldValue> cursor = List.of();
+        long previousId = Long.MIN_VALUE;
         try {
-            SearchResponse<NoteSearchDoc> response = client.search(s -> s.index(properties.indexName())
-                .size(SCAN_SIZE)
-                .query(q -> q.matchAll(m -> m))
-                .trackTotalHits(t -> t.enabled(true))
-                .source(src -> src.filter(f -> f.includes(List.of("noteId", "searchVersion", "deleted")))),
-                NoteSearchDoc.class);
-            if (response.timedOut() || response.shards().failed().intValue() > 0) {
-                throw new IllegalStateException("全文搜索孤儿对账超时或分片查询失败");
-            }
-            if (response.hits().total() == null || response.hits().total().value() > SCAN_SIZE) {
-                throw new IllegalStateException("全文搜索孤儿对账超出扫描上限或无法确定总数");
-            }
-            List<Hit<NoteSearchDoc>> hits = response.hits().hits();
-            if (hits.isEmpty()) return 0;
-            Set<Long> existing = existingIds(hits);
-            for (Hit<NoteSearchDoc> hit : hits) {
-                long noteId = Long.parseLong(hit.id());
-                NoteSearchDoc doc = hit.source();
-                if (doc == null || doc.deleted()) continue;
-                if (existing.contains(noteId)) continue;
-                Long ledger = tombstoneMapper.findVersion(noteId);
-                long version = ledger != null ? ledger : doc.searchVersion() + 1;
-                UpdateResponse<NoteSearchDoc> update = writeVersioned(
-                    new NoteSearchDoc(noteId, 0, "", "", false, false, version, true, null));
-                if (update.result() == Result.NoOp) {
-                    throw new IllegalStateException("孤儿删除标记未生效 noteId=" + noteId);
+            while (true) {
+                List<FieldValue> after = cursor;
+                SearchResponse<NoteSearchDoc> response = client.search(s -> {
+                    s.index(properties.indexName()).size(BATCH_SIZE)
+                        .query(q -> q.matchAll(m -> m))
+                        .sort(o -> o.field(f -> f.field("noteId").order(SortOrder.Asc)))
+                        .source(src -> src.filter(f -> f.includes(List.of("noteId", "searchVersion", "deleted"))));
+                    if (!after.isEmpty()) {
+                        s.searchAfter(after);
+                    }
+                    return s;
+                }, NoteSearchDoc.class);
+                if (response.timedOut() || response.shards().failed().intValue() > 0) {
+                    throw new IllegalStateException("全文搜索孤儿对账超时或分片查询失败");
                 }
-                orphaned++;
+                List<Hit<NoteSearchDoc>> hits = response.hits().hits();
+                if (hits.isEmpty()) {
+                    return orphaned;
+                }
+                List<FieldValue> next = hits.get(hits.size() - 1).sort();
+                if (next.size() != 1 || !next.get(0).isLong() || next.get(0).longValue() <= previousId) {
+                    throw new IllegalStateException("全文搜索孤儿对账游标无效");
+                }
+                previousId = next.get(0).longValue();
+                cursor = next;
+                Set<Long> existing = existingIds(hits);
+                for (Hit<NoteSearchDoc> hit : hits) {
+                    long noteId = Long.parseLong(hit.id());
+                    NoteSearchDoc doc = hit.source();
+                    if (doc == null || doc.noteId() != noteId) {
+                        throw new IllegalStateException("孤儿对账文档缺失或 ID 不匹配 noteId=" + noteId);
+                    }
+                    if (doc.deleted()) continue;
+                    if (existing.contains(noteId)) continue;
+                    Long ledger = tombstoneMapper.findVersion(noteId);
+                    long version = ledger != null ? ledger : doc.searchVersion() + 1;
+                    UpdateResponse<NoteSearchDoc> update = writeVersioned(
+                        new NoteSearchDoc(noteId, 0, "", "", false, false, version, true, null));
+                    if (update.result() == Result.NoOp) {
+                        throw new IllegalStateException("孤儿删除标记未生效 noteId=" + noteId);
+                    }
+                    orphaned++;
+                }
             }
         } catch (IOException | RuntimeException e) {
             throw new IllegalStateException("全文搜索孤儿对账失败", e);
         }
-        return orphaned;
     }
 
     private Set<Long> existingIds(List<Hit<NoteSearchDoc>> hits) {
