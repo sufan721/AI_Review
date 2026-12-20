@@ -7,7 +7,7 @@
 #   bash deploy/build-offline-bundle.sh 1.0.0      # 指定版本号
 #
 # 产物：dist/offline/AI_Review-offline-<版本>.zip
-#   内含 backend / frontend 自建镜像 + mysql、redis、kafka、etcd、minio、milvus
+#   内含 backend / frontend / Elasticsearch 自建镜像 + mysql、redis、kafka、etcd、minio、milvus
 #   以及 docker-compose.yml、.env.example、sql/schema.sql、导入脚本、README
 # =====================================================================
 set -euo pipefail
@@ -16,6 +16,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="${1:-$(date +%Y%m%d)}"
+if [[ ! "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+  echo "版本号只能包含字母、数字、点、下划线和连字符，且须以字母或数字开头" >&2
+  exit 1
+fi
 export AIREVIEW_VERSION="$VERSION"
 
 OUT_DIR="$ROOT/dist/offline"
@@ -29,6 +33,7 @@ IMAGES=(
   "quay.io/coreos/etcd:v3.5.18"
   "minio/minio:RELEASE.2024-10-13T13-34-11Z"
   "milvusdb/milvus:v2.5.5"
+  "aireview-elasticsearch:8.13.4"
   "aireview-backend:$VERSION"
   "aireview-frontend:$VERSION"
 )
@@ -45,8 +50,8 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/images" "$BUNDLE/sql"
 
 # --- 1. 构建自建镜像 -------------------------------------------------
-log "构建 backend / frontend 镜像"
-docker compose -f deploy/docker-compose.yml build backend frontend
+log "构建 backend / frontend / Elasticsearch 镜像"
+docker compose -f deploy/docker-compose.yml build backend frontend elasticsearch
 
 # --- 2. 检查中间件镜像（本地已有则跳过 registry） ---------------------
 # 注意：镜像已存在时仍执行 docker pull 会先去 registry 校验 digest，
@@ -122,7 +127,7 @@ cat > "$BUNDLE/README.md" <<EOF
 
 | 路径 | 说明 |
 | --- | --- |
-| \`images/*.tar.gz\` | 8 个镜像：backend、frontend + mysql、redis、kafka、etcd、minio、milvus |
+| \`images/*.tar.gz\` | 9 个镜像：backend、frontend、Elasticsearch + mysql、redis、kafka、etcd、minio、milvus |
 | \`images/manifest.txt\` | 镜像名 / 文件名 / ImageId / 压缩后体积 |
 | \`docker-compose.yml\` | 离线编排（只用本地镜像，不含 build） |
 | \`.env.example\` | 环境变量模板（含数据库口令、端口） |
@@ -160,8 +165,8 @@ cat > "$BUNDLE/README.md" <<EOF
 
 ## 端口与数据
 
-- 端口：前端 8088、后端 8080、MySQL 3308、Redis 6379、Kafka 9094（宿主机）、Milvus 19530/9091，均在 \`.env\` 中可改。
-- 数据卷：\`mysql-data\`、\`redis-data\`、\`kafka-data\`、\`etcd-data\`、\`minio-data\`、\`milvus-data\`、\`backup-data\`，随 \`docker compose down\` 保留；要彻底清空需加 \`-v\`。
+- 端口：前端 8088、后端 8080、MySQL 3308、Redis 6379、Kafka 9094、Elasticsearch 9200（宿主机端口可在 \`.env\` 中配置）；Milvus 使用 19530/9091。
+- 数据卷：\`mysql-data\`、\`redis-data\`、\`kafka-data\`、\`etcd-data\`、\`minio-data\`、\`milvus-data\`、\`es-data\`、\`backup-data\`，随 \`docker compose down\` 保留；要彻底清空需加 \`-v\`。
 - 备份快照落在 \`backup-data\` 卷的 \`/var/lib/aireview/backups\`。
 
 ## 常见问题

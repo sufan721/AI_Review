@@ -14,6 +14,9 @@ export const useMessagesStore = defineStore('messages', () => {
   const streamStatus = ref<'idle' | 'connecting' | 'connected' | 'reconnecting'>('idle')
   let closeStream: (() => void) | null = null
   let messageRequestSeq = 0
+  let nextTemporaryId = -1
+  const pendingMessages = new Map<number, Message>()
+  const confirmedMessages = new Map<number, Message>()
 
   const activeConversation = computed(() => conversations.value.find((c) => c.id === activeId.value) ?? null)
   const totalUnread = computed(() => conversations.value.reduce((sum, c) => sum + c.unreadCount, 0))
@@ -32,7 +35,10 @@ export const useMessagesStore = defineStore('messages', () => {
     const seq = ++messageRequestSeq
     const list = await messageApi.messages(id)
     if (activeId.value !== id || seq !== messageRequestSeq) return
-    messages.value = list
+    for (const item of list) confirmedMessages.delete(item.id)
+    const confirmed = [...confirmedMessages.values()].filter((item) => item.conversationId === id)
+    const pending = [...pendingMessages.values()].filter((item) => item.conversationId === id)
+    messages.value = [...list, ...confirmed, ...pending]
     const conv = conversations.value.find((c) => c.id === id)
     if (conv) conv.unreadCount = 0
   }
@@ -50,7 +56,7 @@ export const useMessagesStore = defineStore('messages', () => {
     const conversationId = activeId.value
     if (conversationId === null) return
     // 乐观上屏：点击发送立刻出现消息，不等服务端返回
-    const tempId = -Date.now()
+    const tempId = nextTemporaryId--
     const optimistic: Message = {
       id: tempId,
       conversationId,
@@ -58,23 +64,46 @@ export const useMessagesStore = defineStore('messages', () => {
       content,
       createdAt: new Date().toISOString(),
     }
+    pendingMessages.set(tempId, optimistic)
     messages.value.push(optimistic)
     sending.value = true
     try {
-      const saved = await messageApi.send(conversationId, content)
-      messages.value = messages.value.map((item) => (item.id === tempId ? saved : item))
-      await fetchConversations()
-    } catch (caught) {
-      messages.value = messages.value.filter((item) => item.id !== tempId)
-      throw caught
+      let saved: Message
+      try {
+        saved = await messageApi.send(conversationId, content)
+      } catch (caught) {
+        pendingMessages.delete(tempId)
+        if (activeId.value === conversationId) {
+          messages.value = messages.value.filter((item) => item.id !== tempId)
+        }
+        throw caught
+      }
+      pendingMessages.delete(tempId)
+      confirmedMessages.set(saved.id, saved)
+      if (activeId.value === conversationId) {
+        messageRequestSeq += 1
+        const alreadySaved = messages.value.some((item) => item.id === saved.id)
+        messages.value = messages.value.filter((item) => item.id !== tempId)
+        if (!alreadySaved) messages.value.push(saved)
+      }
+      try {
+        await Promise.all([
+          fetchConversations(),
+          activeId.value === conversationId ? refreshMessages(conversationId) : Promise.resolve(),
+        ])
+      } catch {
+        throw new Error('消息已发送，但会话刷新失败，请稍后重新打开会话')
+      }
     } finally {
-      sending.value = false
+      sending.value = pendingMessages.size > 0
     }
   }
 
   function handleEvent(event: MessageEvent): void {
     if (event.type !== 'new_message') return
-    void fetchConversations()
+    void fetchConversations().catch((error: unknown) => {
+      console.error('刷新会话列表失败', error)
+    })
     if (event.conversationId === activeId.value) {
       void refreshMessages(event.conversationId).catch((error: unknown) => {
         console.error('刷新会话消息失败', error)
