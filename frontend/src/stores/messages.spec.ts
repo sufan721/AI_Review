@@ -9,6 +9,7 @@ vi.mock('../api/message', () => ({
   messageApi: {
     listConversations: vi.fn().mockResolvedValue([]),
     messages: vi.fn().mockResolvedValue([]),
+    send: vi.fn(),
   },
 }))
 
@@ -74,6 +75,126 @@ describe('conversation loading', () => {
     await oldRequest
 
     expect(store.messages).toEqual([message(3, 1)])
+  })
+})
+
+describe('sending messages', () => {
+  it('keeps a pending message visible during a refresh and replaces it on success', async () => {
+    const pending = deferred<Message>()
+    vi.mocked(messageApi.send).mockReturnValueOnce(pending.promise)
+    vi.mocked(messageApi.messages).mockResolvedValue([])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    const sending = store.send('hello')
+    await store.openConversation(1)
+    expect(store.messages).toHaveLength(1)
+    expect(store.messages[0]?.content).toBe('hello')
+    const saved = { ...message(7, 1), content: 'hello' }
+    vi.mocked(messageApi.messages).mockResolvedValue([saved])
+    pending.resolve(saved)
+    await sending
+
+    expect(store.messages).toEqual([saved])
+    expect(store.sending).toBe(false)
+  })
+
+  it('ignores a refresh started before a send completed', async () => {
+    const pending = deferred<Message>()
+    const oldRefresh = deferred<Message[]>()
+    vi.mocked(messageApi.send).mockReturnValueOnce(pending.promise)
+    vi.mocked(messageApi.messages)
+      .mockResolvedValueOnce([])
+      .mockReturnValueOnce(oldRefresh.promise)
+      .mockResolvedValueOnce([message(7, 1)])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    const sending = store.send('hello')
+    const refresh = store.openConversation(1)
+    pending.resolve(message(7, 1))
+    await sending
+    oldRefresh.resolve([])
+    await refresh
+
+    expect(store.messages).toEqual([message(7, 1)])
+  })
+
+  it('does not report a successful send as failed when the conversation list refresh fails', async () => {
+    vi.mocked(messageApi.send).mockResolvedValueOnce(message(7, 1))
+    vi.mocked(messageApi.messages).mockResolvedValue([message(7, 1)])
+    vi.mocked(messageApi.listConversations).mockRejectedValueOnce(new Error('offline'))
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    await expect(store.send('hello')).rejects.toThrow('消息已发送，但会话刷新失败')
+
+    expect(store.messages).toEqual([message(7, 1)])
+    expect(store.sending).toBe(false)
+  })
+
+  it('keeps a confirmed send visible until a refresh includes it', async () => {
+    const saved = message(7, 1)
+    vi.mocked(messageApi.send).mockResolvedValueOnce(saved)
+    vi.mocked(messageApi.messages).mockResolvedValue([])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    await store.send('hello')
+    expect(store.messages).toEqual([saved])
+    vi.mocked(messageApi.messages).mockResolvedValue([saved])
+    await store.openConversation(1)
+    expect(store.messages).toEqual([saved])
+  })
+
+  it('retains a confirmed send when switching away before the response', async () => {
+    const pending = deferred<Message>()
+    const saved = message(7, 1)
+    vi.mocked(messageApi.send).mockReturnValueOnce(pending.promise)
+    vi.mocked(messageApi.messages).mockResolvedValue([])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    const sending = store.send('hello')
+    await store.openConversation(2)
+    pending.resolve(saved)
+    await sending
+    expect(store.messages).toEqual([])
+    await store.openConversation(1)
+    expect(store.messages).toEqual([saved])
+  })
+
+  it('removes the pending message when sending fails', async () => {
+    vi.mocked(messageApi.send).mockRejectedValueOnce(new Error('send failed'))
+    vi.mocked(messageApi.messages).mockResolvedValue([])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    await expect(store.send('hello')).rejects.toThrow('send failed')
+
+    expect(store.messages).toEqual([])
+    expect(store.sending).toBe(false)
+  })
+
+  it('keeps simultaneous pending messages distinct', async () => {
+    const first = deferred<Message>()
+    const second = deferred<Message>()
+    vi.mocked(messageApi.send).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    vi.mocked(messageApi.messages).mockResolvedValue([])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+
+    const sendFirst = store.send('one')
+    const sendSecond = store.send('two')
+    expect(new Set(store.messages.map((item) => item.id)).size).toBe(2)
+    first.resolve(message(1, 1))
+    await sendFirst
+    expect(store.sending).toBe(true)
+    expect(store.messages.some((item) => item.content === 'two')).toBe(true)
+    second.resolve(message(2, 1))
+    await sendSecond
+    expect(store.sending).toBe(false)
+    expect(store.messages.map((item) => item.id)).toEqual([1, 2])
   })
 })
 
