@@ -23,6 +23,7 @@ public class CaptchaService {
         this.enabled = enabled;
     }
 
+    // 内存数据库--2：验证码经 AuthStateStore 保存；Redis 模式支持跨实例共享。
     public CaptchaVO generate() {
         CaptchaImageUtil.Captcha captcha = CaptchaImageUtil.generate();
         String key = UUID.randomUUID().toString();

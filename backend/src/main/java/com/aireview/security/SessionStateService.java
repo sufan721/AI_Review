@@ -49,7 +49,7 @@ public class SessionStateService {
         this.missingTtlSeconds = missingTtlSeconds;
     }
 
-    /** 读取会话状态：优先缓存，未命中走单飞回源。 */
+    /** 内存数据库--1、内存数据库--5：读取会话热点缓存，未命中走单飞回源。 */
     public SessionState load(Long userId) {
         if (userId == null) {
             return SessionState.missing(null);
@@ -96,7 +96,7 @@ public class SessionStateService {
     }
 
     /**
-     * 事务提交后再失效，避免「先清缓存 → 事务未提交 → 并发请求把旧值回填」的竞态。
+     * 内存数据库--4：事务提交后再失效，避免并发请求把旧值回填。
      * 无事务上下文时立即失效。
      */
     public void invalidateAfterCommit(Long userId) {

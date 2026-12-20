@@ -183,6 +183,7 @@ onMounted(() => {
 watch(() => [props.points, props.granularity], render, { deep: true })
 
 // 卸载：断开观察器并销毁图表
+// 数据大屏与实时推荐--1：卸载时释放图表和尺寸观察器。
 onBeforeUnmount(() => {
   observer?.disconnect()
   chart?.dispose()

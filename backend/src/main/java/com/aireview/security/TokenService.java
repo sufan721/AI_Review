@@ -38,6 +38,7 @@ public class TokenService {
         this.refreshTtlSeconds = refreshTtlSeconds;
     }
 
+    // RBAC权限控制--1、RBAC权限控制--4：签发 JWT 并返回用户及角色信息。
     public LoginResponse issue(User user) {
         int tokenVersion = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
         String accessToken = jwtUtil.generateToken(user.getId(), tokenVersion);

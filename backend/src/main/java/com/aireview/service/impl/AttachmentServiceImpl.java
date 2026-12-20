@@ -63,10 +63,12 @@ public class AttachmentServiceImpl implements AttachmentService {
     }
 
     @Override
+    // 项目搭建与数据持久化--12：附件元数据和数据库内容在事务中写入。
     @Transactional
     public AttachmentVO upload(MultipartFile file) {
         AttachmentStorageSetting setting = instanceSettingService.getAttachmentStorage();
         long maxBytes = (long) setting.maxSizeMb() * 1024 * 1024;
+        // 安全策略--3：上传大小及文件名校验；并非分片上传。
         byte[] bytes = validateAndRead(file, maxBytes);
         String safeName = safeFileName(file.getOriginalFilename());
         String sha256 = sha256(bytes);

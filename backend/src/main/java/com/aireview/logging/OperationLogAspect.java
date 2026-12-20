@@ -125,6 +125,7 @@ public class OperationLogAspect {
      * @return 目标方法的原始返回值
      * @throws Throwable 目标方法抛出的异常（原样上抛）
      */
+    // 日志技术--1、日志技术--5：通过 AOP 环绕通知采集操作日志。
     @Around("@annotation(operationLog)")
     public Object around(ProceedingJoinPoint joinPoint, OperationLog operationLog) throws Throwable {
         // 记录目标方法开始时间戳

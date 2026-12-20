@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+// 项目搭建与数据持久化--9：MyBatis-Plus 提供笔记数据访问。
 public interface NoteMapper extends BaseMapper<Note> {
 
     /** 删除事务内锁定本人笔记行并读取权威版本。 */

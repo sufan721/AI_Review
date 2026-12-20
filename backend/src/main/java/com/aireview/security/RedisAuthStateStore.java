@@ -10,6 +10,7 @@ public class RedisAuthStateStore implements AuthStateStore {
         this.redis = redis;
     }
 
+    // 内存数据库--2、内存数据库--3：公共认证状态使用 Redis 保存并设置 TTL。
     @Override
     public void put(String key, String value, Duration ttl) {
         redis.opsForValue().set(key, value, ttl);

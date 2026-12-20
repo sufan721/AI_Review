@@ -58,6 +58,7 @@ public class NoteSearchService {
     public void ensureIndex() {
         try {
             if (client.indices().exists(e -> e.index(properties.indexName())).value()) return;
+            // 全文检索--3：标题和正文使用 IK 分词器。
             client.indices().create(c -> c.index(properties.indexName()).settings(s -> s.numberOfShards("1"))
                 .mappings(m -> m.properties("noteId", p -> p.long_(l -> l))
                     .properties("userId", p -> p.long_(l -> l))
@@ -126,6 +127,7 @@ public class NoteSearchService {
             if (pinned != null) filters.add(Query.of(q -> q.term(t -> t.field("isPinned").value(pinned))));
             if (archived != null) filters.add(Query.of(q -> q.term(t -> t.field("isArchived").value(archived))));
             // 短语匹配：要求关键词的每个 IK 词元连续出现，避免单字（如“层”）误命中无关笔记
+            // 全文检索--4：短语匹配，标题权重高于正文。
             Query query = Query.of(q -> q.bool(b -> b.must(m -> m.multiMatch(mm -> mm.query(keyword)
                 .fields("title^3", "content")
                 .type(TextQueryType.Phrase))).filter(filters)));
@@ -228,6 +230,7 @@ public class NoteSearchService {
      * 全量重建：不清空、先按 MySQL 逐批强制写入文档（忽略 ES 版本守卫），再对账清理孤儿。
      * 可重复执行、幂等；搜索副本在重建期间可能有短暂缺失（交付限制）。
      */
+    // 全文检索--1：按 MySQL 重建索引并对账；当前对账有扫描上限。
     public RebuildResult rebuildAll() {
         ensureIndex();
         long upserted = 0;

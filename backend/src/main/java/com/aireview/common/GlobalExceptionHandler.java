@@ -53,6 +53,7 @@ public class GlobalExceptionHandler {
             .body(Result.fail(ResultCode.METHOD_NOT_ALLOWED.code(), ResultCode.METHOD_NOT_ALLOWED.message()));
     }
 
+    // 项目搭建与数据持久化--6：统一记录异常并返回通用错误。
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<Void>> handleUnexpected(Exception exception) {
         // 记录堆栈但只在日志里，不回传给客户端

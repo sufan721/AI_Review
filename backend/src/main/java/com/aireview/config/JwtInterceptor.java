@@ -79,6 +79,7 @@ public class JwtInterceptor implements HandlerInterceptor {
             return true;
         }
 
+        // RBAC权限控制--2、RBAC权限控制--4：解析 JWT 并校验接口角色/权限。
         // 2) 已认证：解析凭证（JWT 或 PAT）→ UserContext，再按注解校验角色/权限
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.startsWith(BEARER_PREFIX)) {

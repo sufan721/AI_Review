@@ -109,6 +109,7 @@ public class NoteController {
     /** 新建笔记。 */
     @PostMapping
     @OperationLog(module = "笔记", action = "新建笔记")
+    // 项目搭建与数据持久化--1：校验创建笔记的请求参数。
     public Result<NoteVO> create(@Valid @RequestBody NoteCreateRequest request) {
         return Result.ok(noteService.create(request));
     }

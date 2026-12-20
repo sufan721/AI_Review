@@ -32,6 +32,7 @@ public class KafkaImMessagePublisher implements ImMessagePublisher {
     @Override
     public void publish(Long userId, Object event) {
         try {
+            // 消息队列--3：以用户 ID 为分区键；发送失败仅记录日志。
             kafka.send(topic, String.valueOf(userId), objectMapper.writeValueAsString(event))
                 .whenComplete((result, error) -> {
                     if (error != null) {

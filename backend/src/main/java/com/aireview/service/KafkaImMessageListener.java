@@ -24,6 +24,7 @@ public class KafkaImMessageListener {
         this.objectMapper = objectMapper;
     }
 
+    // 实时聊天与 WebSocket--3：当前为 Kafka 跨实例广播加 SSE，并非 WebSocket 群聊。
     @KafkaListener(topics = "${im.kafka.topic:im-dm-events}",
         groupId = "${im.kafka.group-id:im-dm-${random.uuid}}")
     public void onMessage(ConsumerRecord<String, String> record) {

@@ -69,6 +69,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional
+    // RBAC权限控制--3：管理员角色授予；下方 revokeAdmin 撤销该角色。
     public void grantAdmin(Long userId) {
         ensureUserExists(userId);
         userMapper.grantAdminRole(userId);

@@ -81,6 +81,7 @@ public class NoteRecommendationFeedbackService {
     }
 
     /** 写入一条推荐行为；写库失败只记日志，不向上抛。 */
+    // 数据大屏与实时推荐--2：采集并保存推荐行为。
     public void record(long userId, RecommendationFeedbackRequest request) {
         // 先归一化并校验行为类型（非法直接抛 400，不落库）
         String action = normalizeAction(request.action());
@@ -122,6 +123,7 @@ public class NoteRecommendationFeedbackService {
     }
 
     /** 按最近窗口内的「添加」事件聚合各小节次数；查询失败按“暂无偏好”降级。 */
+    // 数据大屏与实时推荐--3：按用户聚合近期插入行为生成偏好特征。
     private List<SectionPreference> loadInsertPreferences(long userId) {
         // 窗口起点：当前时间往前 PREFERENCE_WINDOW_DAYS 天
         LocalDateTime since = LocalDateTime.now().minusDays(PREFERENCE_WINDOW_DAYS);

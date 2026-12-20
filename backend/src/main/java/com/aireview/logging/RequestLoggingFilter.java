@@ -80,7 +80,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         return uri == null || !uri.startsWith("/api/");
     }
 
-    // 过滤器核心：处理单个请求
+    // 日志技术--3、项目搭建与数据持久化--8：用过滤器生成 traceId 并记录请求。
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
         FilterChain filterChain) throws ServletException, IOException {
