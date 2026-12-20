@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MarkdownRenderer from '../components/markdown/MarkdownRenderer.vue'
 import AiRecommendationSidebar from '../components/note/AiRecommendationSidebar.vue'
@@ -21,6 +21,7 @@ const error = ref('')
 const saved = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const loadFailed = ref(false)
 const editorRef = ref<HTMLTextAreaElement | null>(null)
 const titleRef = ref<HTMLInputElement | null>(null)
 const previewRef = ref<HTMLDivElement | null>(null)
@@ -34,35 +35,35 @@ const id = computed(() => {
 
 const isNew = computed(() => props.id === undefined)
 const invalidId = computed(() => !isNew.value && id.value === null)
+const editingDisabled = computed(() => loading.value || saving.value || loadFailed.value || invalidId.value)
 const isDirty = computed(() => title.value !== initialTitle.value || content.value !== initialContent.value)
 const highlightKeyword = computed(() => {
   const value = route.query.highlight
   return typeof value === 'string' ? value.trim() : ''
 })
 
-watch(id, () => { void loadNote() }, { immediate: true })
+watch(() => props.id, () => { void loadNote() }, { immediate: true })
 watch([title, content], () => { saved.value = false })
 watch(highlightKeyword, (keyword) => {
   if (keyword !== '' && !loading.value) void nextTick(jumpToHighlight)
 })
+onBeforeUnmount(() => { loadSeq += 1 })
 
 async function loadNote(): Promise<void> {
   const seq = ++loadSeq
   error.value = ''
   saved.value = false
+  saving.value = false
+  loadFailed.value = false
+  title.value = ''
+  content.value = ''
+  initialTitle.value = ''
+  initialContent.value = ''
   if (isNew.value) {
-    title.value = ''
-    content.value = ''
-    initialTitle.value = ''
-    initialContent.value = ''
     loading.value = false
     return
   }
   if (invalidId.value) {
-    title.value = ''
-    content.value = ''
-    initialTitle.value = ''
-    initialContent.value = ''
     loading.value = false
     error.value = '笔记地址无效'
     return
@@ -77,6 +78,7 @@ async function loadNote(): Promise<void> {
     initialContent.value = note.content
   } catch (caught) {
     if (seq !== loadSeq) return
+    loadFailed.value = true
     error.value = caught instanceof Error ? caught.message : '笔记加载失败'
   } finally {
     if (seq === loadSeq) loading.value = false
@@ -87,24 +89,29 @@ async function loadNote(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  if (invalidId.value) return
+  if (editingDisabled.value) return
+  const seq = loadSeq
+  const targetId = props.id
+  const payload = { title: title.value, content: content.value }
   saving.value = true
   error.value = ''
   saved.value = false
   try {
     const wasNew = isNew.value
-    const note = await notes.save(id.value, { title: title.value, content: content.value })
-    initialTitle.value = title.value
-    initialContent.value = content.value
+    const note = await notes.save(id.value, payload)
+    if (seq !== loadSeq || targetId !== props.id) return
+    initialTitle.value = payload.title
+    initialContent.value = payload.content
     if (wasNew) {
       await router.replace({ name: 'note-edit', params: { id: String(note.id) } })
     } else {
-      saved.value = true
+      saved.value = !isDirty.value
     }
   } catch (caught) {
+    if (seq !== loadSeq || targetId !== props.id) return
     error.value = caught instanceof Error ? caught.message : '保存失败'
   } finally {
-    saving.value = false
+    if (seq === loadSeq && targetId === props.id) saving.value = false
   }
 }
 
@@ -180,11 +187,11 @@ function goBack(): void {
 <template>
   <section class="page">
     <header class="head">
-      <input v-model="title" ref="titleRef" class="title" type="text" maxlength="255" placeholder="标题" />
+      <input v-model="title" ref="titleRef" class="title" type="text" maxlength="255" placeholder="标题" :disabled="editingDisabled" />
       <div class="head-actions">
         <span v-if="saved" class="muted">已保存</span>
         <button class="btn" type="button" @click="goBack">返回列表</button>
-        <button class="btn btn-primary" type="button" :disabled="saving || invalidId" @click="save">
+        <button class="btn btn-primary" type="button" :disabled="editingDisabled" @click="save">
           {{ saving ? '保存中…' : '保存' }}
         </button>
       </div>
@@ -201,6 +208,7 @@ function goBack(): void {
           ref="editorRef"
           v-model="content"
           class="editor"
+          :disabled="editingDisabled"
           spellcheck="false"
           placeholder="支持 Markdown 语法，右侧实时预览"
         />
@@ -215,6 +223,7 @@ function goBack(): void {
       <div class="pane recommendation-pane">
         <span class="pane-label" aria-hidden="true">&nbsp;</span>
         <AiRecommendationSidebar
+          v-if="!editingDisabled"
           :title="title"
           :content="content"
           :note-id="id"
