@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { messageApi } from '../api/message'
 import { setToken } from '../api/request'
+import type { Message } from '../types/message'
 import { useMessagesStore } from './messages'
 
 vi.mock('../api/message', () => ({
@@ -23,6 +24,57 @@ afterEach(() => {
   vi.clearAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function message(id: number, conversationId: number): Message {
+  return { id, conversationId, senderId: 1, content: String(id), createdAt: '2026-01-01T00:00:00Z' }
+}
+
+describe('conversation loading', () => {
+  it('does not show an older conversation response after switching', async () => {
+    const first = deferred<Message[]>()
+    const second = deferred<Message[]>()
+    vi.mocked(messageApi.messages).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const store = useMessagesStore()
+    store.messages = [message(9, 9)]
+
+    const openFirst = store.openConversation(1)
+    expect(store.messages).toEqual([])
+    const openSecond = store.openConversation(2)
+    second.resolve([message(2, 2)])
+    await openSecond
+    first.resolve([message(1, 1)])
+    await openFirst
+
+    expect(store.activeId).toBe(2)
+    expect(store.messages).toEqual([message(2, 2)])
+  })
+
+  it('ignores a stale response even when switching away and back to the same conversation', async () => {
+    const first = deferred<Message[]>()
+    const last = deferred<Message[]>()
+    vi.mocked(messageApi.messages)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce([message(2, 2)])
+      .mockReturnValueOnce(last.promise)
+    const store = useMessagesStore()
+
+    const oldRequest = store.openConversation(1)
+    await store.openConversation(2)
+    const newRequest = store.openConversation(1)
+    last.resolve([message(3, 1)])
+    await newRequest
+    first.resolve([message(1, 1)])
+    await oldRequest
+
+    expect(store.messages).toEqual([message(3, 1)])
+  })
 })
 
 describe('message event stream', () => {
@@ -74,6 +126,33 @@ describe('message event stream', () => {
     stream?.close()
     await vi.advanceTimersByTimeAsync(0)
     expect(store.streamStatus).toBe('idle')
+  })
+
+  it('does not overwrite the current conversation with an old event refresh', async () => {
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { stream = controller },
+    }), { headers: { 'Content-Type': 'text/event-stream' } })))
+    const refresh = deferred<Message[]>()
+    vi.mocked(messageApi.messages)
+      .mockResolvedValueOnce([message(1, 1)])
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce([message(2, 2)])
+    const store = useMessagesStore()
+    await store.openConversation(1)
+    store.connect()
+    await vi.advanceTimersByTimeAsync(0)
+    stream?.enqueue(new TextEncoder().encode('data: {"type":"new_message","conversationId":1}\n\n'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    await store.openConversation(2)
+    refresh.resolve([message(3, 1)])
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(store.activeId).toBe(2)
+    expect(store.messages).toEqual([message(2, 2)])
+    store.disconnect()
+    stream?.close()
   })
 
   it('backs off when streams repeatedly close immediately after their initial comment', async () => {

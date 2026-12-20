@@ -13,6 +13,7 @@ export const useMessagesStore = defineStore('messages', () => {
   const sending = ref(false)
   const streamStatus = ref<'idle' | 'connecting' | 'connected' | 'reconnecting'>('idle')
   let closeStream: (() => void) | null = null
+  let messageRequestSeq = 0
 
   const activeConversation = computed(() => conversations.value.find((c) => c.id === activeId.value) ?? null)
   const totalUnread = computed(() => conversations.value.reduce((sum, c) => sum + c.unreadCount, 0))
@@ -22,8 +23,16 @@ export const useMessagesStore = defineStore('messages', () => {
   }
 
   async function openConversation(id: number): Promise<void> {
+    if (activeId.value !== id) messages.value = []
     activeId.value = id
-    messages.value = await messageApi.messages(id)
+    await refreshMessages(id)
+  }
+
+  async function refreshMessages(id: number): Promise<void> {
+    const seq = ++messageRequestSeq
+    const list = await messageApi.messages(id)
+    if (activeId.value !== id || seq !== messageRequestSeq) return
+    messages.value = list
     const conv = conversations.value.find((c) => c.id === id)
     if (conv) conv.unreadCount = 0
   }
@@ -67,8 +76,8 @@ export const useMessagesStore = defineStore('messages', () => {
     if (event.type !== 'new_message') return
     void fetchConversations()
     if (event.conversationId === activeId.value) {
-      void messageApi.messages(event.conversationId).then((list) => {
-        messages.value = list
+      void refreshMessages(event.conversationId).catch((error: unknown) => {
+        console.error('刷新会话消息失败', error)
       })
     }
   }
