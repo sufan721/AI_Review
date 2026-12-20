@@ -2,9 +2,12 @@ package com.aireview.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,6 +15,18 @@ class LogQueryServiceTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void logbackConfigurationIsWellFormedXml() throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        try (InputStream config = getClass().getResourceAsStream("/logback-spring.xml")) {
+            assertThat(config).isNotNull();
+            assertThat(factory.newDocumentBuilder().parse(config).getDocumentElement().getTagName())
+                .isEqualTo("configuration");
+        }
+    }
 
     private LogQueryService service(Path file) {
         return new LogQueryService(file);

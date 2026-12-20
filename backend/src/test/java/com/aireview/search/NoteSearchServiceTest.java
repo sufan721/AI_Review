@@ -228,7 +228,7 @@ class NoteSearchServiceTest extends AbstractIntegrationTest {
     }
 
     private static GenericContainer<?> startEs() {
-        ImageFromDockerfile image = new ImageFromDockerfile("aireview-es-ik:8.13.4", false)
+        ImageFromDockerfile image = new ImageFromDockerfile()
             .withDockerfileFromBuilder(builder -> builder
                 .from("docker.elastic.co/elasticsearch/elasticsearch:8.13.4")
                 .run("bin/elasticsearch-plugin install --batch https://release.infinilabs.com/analysis-ik/stable/elasticsearch-analysis-ik-8.13.4.zip")
