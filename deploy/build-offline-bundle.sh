@@ -154,7 +154,7 @@ cat > "$BUNDLE/README.md" <<EOF
    cp .env.example .env
    \`\`\`
 
-4. **启动**：
+4. **启动**：如果从旧版升级，先停止附件读写并备份旧后端容器内的 \`/app/data/attachments\`；重建后将备份恢复到新卷对应目录，验证历史附件可下载后再开放写入。新卷不会自动迁移旧容器内的文件。
 
    \`\`\`bash
    docker compose up -d
@@ -166,8 +166,9 @@ cat > "$BUNDLE/README.md" <<EOF
 ## 端口与数据
 
 - 端口：前端 8088、后端 8080、MySQL 3308、Redis 6379、Kafka 9094、Elasticsearch 9200（宿主机端口可在 \`.env\` 中配置）；Milvus 使用 19530/9091。
-- 数据卷：\`mysql-data\`、\`redis-data\`、\`kafka-data\`、\`etcd-data\`、\`minio-data\`、\`milvus-data\`、\`es-data\`、\`backup-data\`，随 \`docker compose down\` 保留；要彻底清空需加 \`-v\`。
+- 数据卷：\`mysql-data\`、\`redis-data\`、\`kafka-data\`、\`etcd-data\`、\`minio-data\`、\`milvus-data\`、\`es-data\`、\`backup-data\`、\`attachment-data\`，随 \`docker compose down\` 保留；要彻底清空需加 \`-v\`。
 - 备份快照落在 \`backup-data\` 卷的 \`/var/lib/aireview/backups\`。
+- 默认文件系统附件落在 \`attachment-data\` 卷的 \`/app/data/attachments\`，不包含在数据库快照中，需单独备份；自定义附件目录须另行挂载并迁移。
 
 ## 常见问题
 
@@ -176,7 +177,7 @@ cat > "$BUNDLE/README.md" <<EOF
 | 后端反复重启，日志提示连不上 MySQL | 等 mysql 健康检查通过（\`docker compose ps\`），或看 \`docker compose logs mysql\` |
 | 端口被占用 | 改 \`.env\` 里的 \`FRONTEND_PORT\` / \`BACKEND_PORT\` / \`MYSQL_PORT\` 后 \`docker compose up -d\` |
 | 镜像导入报 \`no space left\` | 目标机预留 ≥ 6GB 磁盘（镜像 + 数据卷） |
-| 升级到新版本 | 用新包 \`load-images\` 后改 \`.env\` 的 \`AIREVIEW_VERSION\`，再 \`docker compose up -d\` |
+| 升级到新版本 | 先按上面的附件迁移说明备份旧容器文件，再用新包 \`load-images\`、修改 \`.env\` 的 \`AIREVIEW_VERSION\` 并启动 |
 EOF
 
 # --- 5. 打包 zip -----------------------------------------------------

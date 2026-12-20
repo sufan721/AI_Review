@@ -235,6 +235,10 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 
 容器中的后端使用 Compose 服务名连接 MySQL `mysql:3306`、Redis `redis:6379`、Kafka `kafka:9092`、Milvus `milvus:19530`、Elasticsearch `elasticsearch:9200`，不要改成宿主机映射地址。`ES_PORT` 控制 ES 宿主机映射端口；仅连接其他 ES 服务时才需调整后端的 `ES_HOST` 和 `ES_BACKEND_PORT`。本机 IDE 启动后端时用 `localhost:9094`（Kafka 的 EXTERNAL 监听端口）。远程机器直连 Kafka 时把 `deploy/.env` 的 `KAFKA_EXTERNAL_HOST` 改成部署机地址。默认后端 http://localhost:8080 、前端 http://localhost:8088 ，可在 `deploy/.env` 自定义端口。
 
+默认文件系统附件目录 `/app/data/attachments` 使用 `attachment-data` 持久卷；文件系统附件不包含在数据库快照中，需单独备份该卷。若在后台改过附件目录，还需自行为新目录配置持久化，并迁移旧文件。
+
+**已有部署升级注意：**旧版本未挂载默认附件目录，首次使用新配置重建容器前，须停止附件读写并从旧后端容器备份 `/app/data/attachments`。重建后将备份内容恢复到新卷对应的目录，核对历史附件可下载后再开放写入；否则旧容器内的附件不会自动迁入新卷。保留备份，直到确认迁移成功。
+
 查看后端日志：
 
 ```powershell
