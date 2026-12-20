@@ -93,4 +93,42 @@ describe('message event stream', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
+
+  it('uses incoming heartbeats to detect a stalled stream and reconnect', async () => {
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller
+        init.signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')))
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const store = useMessagesStore()
+
+    store.connect()
+    await vi.advanceTimersByTimeAsync(60000)
+    stream?.enqueue(new TextEncoder().encode(':heartbeat\n\n'))
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(74999)
+    expect(store.streamStatus).toBe('connected')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(store.streamStatus).toBe('reconnecting')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(store.streamStatus).toBe('connected')
+  })
+
+  it('retries when the initial response never arrives', async () => {
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const store = useMessagesStore()
+
+    store.connect()
+    await vi.advanceTimersByTimeAsync(75000)
+    expect(store.streamStatus).toBe('reconnecting')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })
