@@ -65,7 +65,7 @@ class ComposeSearchConfigTest(unittest.TestCase):
 
     def test_nginx_upload_limits_cover_backend_file_limits(self):
         config = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
-        for endpoint, minimum in (("attachments", 201), ("documents", 3)):
+        for endpoint, minimum in (("attachments", 201), ("documents", 3), ("chat/transcribe", 11)):
             with self.subTest(endpoint=endpoint):
                 match = re.search(
                     rf"location\s*=\s*/api/{endpoint}\s*\{{([^}}]*)\}}", config
