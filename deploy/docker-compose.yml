@@ -77,6 +77,7 @@ services:
       timeout: 8s
       retries: 20
       start_period: 30s
+  # 全文检索--3：部署包含 IK 分词器的 Elasticsearch 并持久化索引。
   elasticsearch:
     build:
       context: ./elasticsearch

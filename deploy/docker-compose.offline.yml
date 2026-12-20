@@ -82,6 +82,7 @@ services:
       timeout: 8s
       retries: 20
       start_period: 30s
+  # 全文检索--3：离线部署使用包含 IK 分词器的 Elasticsearch 镜像。
   elasticsearch:
     image: aireview-elasticsearch:8.13.4
     restart: unless-stopped
