@@ -51,6 +51,17 @@ class ComposeSearchConfigTest(unittest.TestCase):
                 if name.endswith(".offline.yml"):
                     self.assertNotIn("build", search)
 
+    def test_online_and_offline_persist_default_attachment_directory(self):
+        for name in ("docker-compose.yml", "docker-compose.offline.yml"):
+            with self.subTest(compose=name):
+                config = self.compose_config(name)
+                self.assertIn("attachment-data", config["volumes"])
+                self.assertTrue(any(
+                    volume["source"] == "attachment-data"
+                    and volume["target"] == "/app/data/attachments"
+                    for volume in config["services"]["backend"]["volumes"]
+                ))
+
 
 @unittest.skipUnless(BASH, "bash is required for offline bundle tests")
 class OfflineBundleTest(unittest.TestCase):
@@ -104,6 +115,9 @@ class OfflineBundleTest(unittest.TestCase):
                     "AI_Review-offline-test/images/aireview-elasticsearch_8.13.4.tar.gz",
                     bundle.namelist(),
                 )
+                readme = bundle.read("AI_Review-offline-test/README.md").decode("utf-8")
+                self.assertIn("attachment-data", readme)
+                self.assertIn("/app/data/attachments", readme)
 
 
 if __name__ == "__main__":

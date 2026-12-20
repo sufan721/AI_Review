@@ -129,7 +129,9 @@ services:
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8088}
       AIREVIEW_BACKUP_DIR: /var/lib/aireview/backups
       PERSISTENCE_AUTO_BACKUP_ENABLED: ${PERSISTENCE_AUTO_BACKUP_ENABLED:-true}
-    volumes: ["backup-data:/var/lib/aireview/backups"]
+    volumes:
+      - "backup-data:/var/lib/aireview/backups"
+      - "attachment-data:/app/data/attachments"
     ports: ["${BACKEND_PORT:-8080}:8080"]
     depends_on:
       mysql:
@@ -149,6 +151,7 @@ services:
     depends_on: [backend]
 volumes:
   backup-data:
+  attachment-data:
   mysql-data:
   redis-data:
   kafka-data:
