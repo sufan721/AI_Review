@@ -21,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
 
 /** 恢复编排：校验 → 恢复前快照 → 事务覆盖 → 标记索引待重建 → 后台重建向量。 */
@@ -72,30 +73,34 @@ public class RestoreServiceImpl implements RestoreService {
 
         List<Note> notes = noteMapper.selectList(null);
         List<Document> documents = documentMapper.selectList(null);
-        for (Note note : notes) {
-            schedule(() -> indexingService.indexNow(ResourceType.NOTE, note.getId(), note.getUserId()));
-        }
-        for (Document document : documents) {
-            schedule(() -> indexingService.indexNow(ResourceType.DOCUMENT, document.getId(), document.getUserId()));
-        }
-        // 全文搜索副本也按恢复后的数据重建：归档回滚可能把笔记恢复到更低版本，
-        // ES 里残留的更高版本 tombstone 不会自己消失，不重建就会搜不到这些笔记
-        schedule(() -> noteSearchService.rebuildAll());
-        log.info("恢复完成：{} 行，已安排 {} 个资料重建索引", result.restoredRows(), result.reindexScheduled());
-        return result;
+        schedule(() -> {
+            runRebuild(() -> noteSearchService.rebuildAll());
+            for (Note note : notes) {
+                runRebuild(() -> indexingService.indexNow(ResourceType.NOTE, note.getId(), note.getUserId()));
+            }
+            for (Document document : documents) {
+                runRebuild(() -> indexingService.indexNow(ResourceType.DOCUMENT, document.getId(), document.getUserId()));
+            }
+        });
+        int scheduled = notes.size() + documents.size();
+        log.info("恢复完成：{} 行，已安排 {} 个资料重建索引", result.restoredRows(), scheduled);
+        return new RestoreResultVO(result.restoredRows(), scheduled);
     }
 
     private void schedule(Runnable job) {
         try {
-            backupExecutor.execute(() -> {
-                try {
-                    job.run();
-                } catch (RuntimeException exception) {
-                    log.warn("恢复后重建索引失败：{}", exception.getMessage());
-                }
-            });
+            backupExecutor.execute(job);
+        } catch (TaskRejectedException exception) {
+            log.warn("重建索引任务队列已满，改为在当前线程执行");
+            job.run();
+        }
+    }
+
+    private void runRebuild(Runnable job) {
+        try {
+            job.run();
         } catch (RuntimeException exception) {
-            log.warn("重建索引任务队列已满：{}", exception.getMessage());
+            log.warn("恢复后重建索引失败", exception);
         }
     }
 }
