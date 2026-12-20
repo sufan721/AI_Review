@@ -111,7 +111,13 @@ function openStream(
   let closed = false
   let controller: AbortController | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let watchdog: ReturnType<typeof setTimeout> | null = null
   let attempts = 0
+
+  function armWatchdog(current: AbortController): void {
+    if (watchdog !== null) clearTimeout(watchdog)
+    watchdog = setTimeout(() => current.abort(), 75000)
+  }
 
   async function run(): Promise<void> {
     let connectedAt: number | null = null
@@ -119,6 +125,7 @@ function openStream(
       const token = getToken()
       if (token === null) throw new Error('missing access token')
       controller = new AbortController()
+      armWatchdog(controller)
       const response = await fetch('/api/messages/stream', {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
@@ -137,6 +144,8 @@ function openStream(
       while (!closed) {
         const { done, value } = await reader.read()
         if (done) break
+        armWatchdog(controller)
+        if (connectedAt !== null && Date.now() - connectedAt >= 10000) attempts = 0
         buffer += decoder.decode(value, { stream: true })
         let index: number
         while ((index = buffer.indexOf('\n')) >= 0) {
@@ -157,8 +166,11 @@ function openStream(
     } catch {
       // 连接状态在页面提示，稍后重连。
     } finally {
+      if (watchdog !== null) {
+        clearTimeout(watchdog)
+        watchdog = null
+      }
       if (!closed) {
-        if (connectedAt !== null && Date.now() - connectedAt >= 10000) attempts = 0
         onStatus('reconnecting')
         const delay = Math.min(1000 * 2 ** Math.min(attempts, 5), 30000)
         attempts += 1
@@ -175,6 +187,7 @@ function openStream(
   return () => {
     closed = true
     if (retryTimer !== null) clearTimeout(retryTimer)
+    if (watchdog !== null) clearTimeout(watchdog)
     controller?.abort()
   }
 }
