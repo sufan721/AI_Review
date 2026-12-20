@@ -85,6 +85,7 @@ async function changeScope(next: Scope): Promise<void> {
   firstLoadDone.value = true
 }
 
+// 笔记搜索--前端：按关键词查询笔记列表。
 async function submitSearch(): Promise<void> {
   const keyword = searchInput.value.trim()
   error.value = ''

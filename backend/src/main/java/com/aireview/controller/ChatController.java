@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** 问答会话：普通聊天与知识库问答共用。所有登录用户可用。 */
+/** AI对话--后端、知识库问答--后端：普通聊天与知识库问答共用会话接口。 */
 @RestController
 @RequestMapping("/api/chat/sessions")
 public class ChatController {

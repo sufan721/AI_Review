@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// AI对话--前端：管理聊天会话并发送问题。
+// 知识库问答--前端：选择知识库范围并展示问答结果。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Composer from '../components/chat/Composer.vue'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 个人资料--前端：查看和修改当前用户资料。
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { authApi } from '../api/auth'

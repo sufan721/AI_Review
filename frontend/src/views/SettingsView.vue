@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 偏好设置--前端：查看和修改当前用户的设置。
 import { onMounted, ref } from 'vue'
 import { useUserStore } from '../stores/user'
 import type { UserSettingKey } from '../types/user'

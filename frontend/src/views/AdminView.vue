@@ -98,6 +98,7 @@ function loadSection(next: Section): void {
  */
 watch(section, loadSection)
 
+// 权限管理--前端：管理成员、角色和管理员权限。
 // ---- 成员管理 ----
 const users = ref<AdminUser[]>([])
 const editingUser = ref<AdminUser | null>(null)
@@ -337,6 +338,7 @@ async function testModel(kind: 'EMBEDDING' | 'TEXT'): Promise<void> {
   }
 }
 
+// 数据持久化--前端：管理备份策略、快照和恢复。
 // ---- 数据快照 ----
 const settingDraft = ref<PersistenceSetting>({
   enabled: true, storagePath: '', autoBackup: false, backupCron: '0 0 3 * * *', retentionDays: 30,
@@ -483,6 +485,7 @@ async function doDownloadAttachment(item: AttachmentItem): Promise<void> {
   await run(async () => { await attachmentStorage.download(item.id, item.originalName) })
 }
 
+// 日志--前端：查询、筛选和展示运行日志、登录日志及操作日志。
 // ---- 运行日志 ----
 // 运行日志级别筛选（默认 ALL 表示不过滤）
 const logLevel = ref<LogLevelFilter>('ALL')

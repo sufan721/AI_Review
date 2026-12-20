@@ -32,6 +32,7 @@ public class UserController {
         this.userProfileService = userProfileService;
     }
 
+    // 个人资料--后端：查询和更新当前用户资料。
     @GetMapping
     public Result<UserProfileVO> profile() {
         return Result.ok(userProfileService.currentProfile());
@@ -43,6 +44,7 @@ public class UserController {
         return Result.ok(userProfileService.updateProfile(request));
     }
 
+    // 偏好设置--后端：查询和更新当前用户设置。
     @GetMapping("/settings")
     public Result<List<UserSettingVO>> listSettings() {
         return Result.ok(userProfileService.listSettings());

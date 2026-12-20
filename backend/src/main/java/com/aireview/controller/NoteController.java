@@ -85,7 +85,7 @@ public class NoteController {
         return Result.ok(noteService.list(query));
     }
 
-    /** 实时推荐：根据当前笔记生成 AI 建议。 */
+    /** 笔记推荐--后端：根据当前笔记生成 AI 建议。 */
     @PostMapping("/ai-suggestions")
     public Result<List<NoteAiSuggestionVO>> aiSuggestions(@Valid @RequestBody NoteAiSuggestionRequest request) {
         // 从登录上下文取当前用户，调用 AI 建议服务
