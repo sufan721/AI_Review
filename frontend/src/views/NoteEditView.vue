@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import MarkdownRenderer from '../components/markdown/MarkdownRenderer.vue'
 import AiRecommendationSidebar from '../components/note/AiRecommendationSidebar.vue'
 import { useNotesStore } from '../stores/notes'
@@ -10,6 +10,7 @@ import { appendParagraph, hasUnclosedCodeFence, insertParagraphIntoSection } fro
 const props = defineProps<{ id?: string }>()
 
 const notes = useNotesStore()
+const route = useRoute()
 const router = useRouter()
 
 const title = ref('')
@@ -21,6 +22,8 @@ const saved = ref(false)
 const loading = ref(false)
 const saving = ref(false)
 const editorRef = ref<HTMLTextAreaElement | null>(null)
+const titleRef = ref<HTMLInputElement | null>(null)
+const previewRef = ref<HTMLDivElement | null>(null)
 let loadSeq = 0
 
 const id = computed(() => {
@@ -32,9 +35,16 @@ const id = computed(() => {
 const isNew = computed(() => props.id === undefined)
 const invalidId = computed(() => !isNew.value && id.value === null)
 const isDirty = computed(() => title.value !== initialTitle.value || content.value !== initialContent.value)
+const highlightKeyword = computed(() => {
+  const value = route.query.highlight
+  return typeof value === 'string' ? value.trim() : ''
+})
 
 watch(id, () => { void loadNote() }, { immediate: true })
 watch([title, content], () => { saved.value = false })
+watch(highlightKeyword, (keyword) => {
+  if (keyword !== '' && !loading.value) void nextTick(jumpToHighlight)
+})
 
 async function loadNote(): Promise<void> {
   const seq = ++loadSeq
@@ -71,6 +81,9 @@ async function loadNote(): Promise<void> {
   } finally {
     if (seq === loadSeq) loading.value = false
   }
+  if (seq !== loadSeq || error.value !== '') return
+  await nextTick()
+  jumpToHighlight()
 }
 
 async function save(): Promise<void> {
@@ -92,6 +105,44 @@ async function save(): Promise<void> {
     error.value = caught instanceof Error ? caught.message : '保存失败'
   } finally {
     saving.value = false
+  }
+}
+
+/** 从搜索结果进入时定位到关键词：优先正文，其次标题；没有匹配就保持原样。 */
+function jumpToHighlight(): void {
+  const keyword = highlightKeyword.value
+  if (keyword === '') return
+  const needle = keyword.toLowerCase()
+  const contentIndex = content.value.toLowerCase().indexOf(needle)
+  if (contentIndex >= 0) {
+    const editor = editorRef.value
+    if (editor === null) return
+    if (document.activeElement === editor) editor.blur()
+    editor.setSelectionRange(contentIndex, contentIndex + keyword.length)
+    editor.focus()
+    scrollPreviewToKeyword(needle)
+    return
+  }
+  const titleIndex = title.value.toLowerCase().indexOf(needle)
+  const titleInput = titleRef.value
+  if (titleIndex >= 0 && titleInput !== null) {
+    titleInput.focus()
+    titleInput.setSelectionRange(titleIndex, titleIndex + keyword.length)
+  }
+}
+
+/** 同步把预览区滚动到第一个命中文本的位置；只滚动，不改 Markdown 渲染结果。 */
+function scrollPreviewToKeyword(needle: string): void {
+  const root = previewRef.value
+  if (root === null) return
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node !== null) {
+    if ((node.textContent ?? '').toLowerCase().includes(needle)) {
+      node.parentElement?.scrollIntoView({ block: 'center' })
+      return
+    }
+    node = walker.nextNode()
   }
 }
 
@@ -129,7 +180,7 @@ function goBack(): void {
 <template>
   <section class="page">
     <header class="head">
-      <input v-model="title" class="title" type="text" maxlength="255" placeholder="标题" />
+      <input v-model="title" ref="titleRef" class="title" type="text" maxlength="255" placeholder="标题" />
       <div class="head-actions">
         <span v-if="saved" class="muted">已保存</span>
         <button class="btn" type="button" @click="goBack">返回列表</button>
@@ -156,7 +207,7 @@ function goBack(): void {
       </div>
       <div class="pane">
         <span class="pane-label">预览</span>
-        <div class="preview">
+        <div ref="previewRef" class="preview">
           <MarkdownRenderer v-if="content.trim() !== ''" :content="content" />
           <p v-else class="muted">暂无内容</p>
         </div>

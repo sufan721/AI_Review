@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { noteApi } from '../api/note'
 import NoteCalendar from '../components/note/NoteCalendar.vue'
@@ -21,8 +21,17 @@ const scope = ref<Scope>('active')
 const error = ref('')
 const calendarNotes = ref<NoteSummary[]>([])
 const selectedDate = ref<string | null>(null)
-const searchInput = ref('')
+const searchInput = ref(notes.query.keyword ?? '')
 const hasSearch = computed(() => (notes.query.keyword ?? '') !== '')
+
+// 搜索词存在 Pinia store 里、会跨路由保留；输入框是组件本地状态。重新进入列表页时
+// 必须回填 store 中的关键词，否则会出现“输入框为空但仍在搜索、清除按钮/高亮还在”。
+watch(
+  () => notes.query.keyword,
+  (keyword) => {
+    searchInput.value = keyword ?? ''
+  },
+)
 
 const totalPages = computed(() => Math.max(1, Math.ceil(notes.total / (notes.query.size ?? 20))))
 const currentPage = computed(() => notes.query.page ?? 1)
@@ -125,7 +134,12 @@ function selectDate(date: string | null): void {
 }
 
 function open(id: number): void {
-  void router.push({ name: 'note-edit', params: { id: String(id) } })
+  const keyword = (notes.query.keyword ?? '').trim()
+  void router.push({
+    name: 'note-edit',
+    params: { id: String(id) },
+    query: keyword === '' ? {} : { highlight: keyword },
+  })
 }
 
 async function remove(note: NoteSummary): Promise<void> {
