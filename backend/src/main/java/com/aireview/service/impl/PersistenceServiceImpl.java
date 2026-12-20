@@ -98,6 +98,8 @@ public class PersistenceServiceImpl implements PersistenceService {
             tasks.update(taskId, "FAILED", 0, "恢复队列已满");
             throw new BusinessException(ResultCode.TOO_MANY_REQUESTS, "恢复队列已满，请稍后重试");
         }
+        log.warn("恢复任务已提交 backupId={}：用户表将被覆盖，但聊天、用量及推荐行为等数据不随快照恢复；"
+            + "跨环境恢复或用户 ID 复用可能导致数据归属错误", backupId);
         return taskId;
     }
 
