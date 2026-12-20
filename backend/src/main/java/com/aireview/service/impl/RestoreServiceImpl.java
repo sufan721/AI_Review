@@ -74,6 +74,7 @@ public class RestoreServiceImpl implements RestoreService {
         List<Note> notes = noteMapper.selectList(null);
         List<Document> documents = documentMapper.selectList(null);
         schedule(() -> {
+            // 全文检索--1：恢复后先根据数据库重建全文索引。
             runRebuild(() -> noteSearchService.rebuildAll());
             for (Note note : notes) {
                 runRebuild(() -> indexingService.indexNow(ResourceType.NOTE, note.getId(), note.getUserId()));
