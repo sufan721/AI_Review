@@ -1,8 +1,10 @@
 package com.aireview.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,6 +14,7 @@ import com.aireview.mapper.UserMapper;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,6 +99,53 @@ class SessionStateServiceTest {
     }
 
     @Test
+    void invalidatePreventsAnEarlierReadFromRestoringStaleState() throws Exception {
+        CountDownLatch oldReadStarted = new CountDownLatch(1);
+        CountDownLatch finishOldRead = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        when(userMapper.selectById(1L)).thenAnswer(invocation -> {
+            if (calls.getAndIncrement() == 0) {
+                oldReadStarted.countDown();
+                if (!finishOldRead.await(3, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting to finish the old read");
+                }
+                return user(1, 1, 1);
+            }
+            return user(1, 2, 1);
+        });
+        when(userMapper.selectRoleCodes(1L)).thenReturn(List.of("ROLE_USER"));
+        when(userMapper.selectPermCodes(1L)).thenReturn(List.of());
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var oldRead = executor.submit(() -> service.load(1L));
+            assertThat(oldReadStarted.await(3, TimeUnit.SECONDS)).isTrue();
+            service.invalidate(1L);
+            finishOldRead.countDown();
+
+            assertThat(oldRead.get(3, TimeUnit.SECONDS).tokenVersion()).isEqualTo(2);
+            assertThat(service.load(1L).tokenVersion()).isEqualTo(2);
+            assertThat(cache.get(1L).tokenVersion()).isEqualTo(2);
+        } finally {
+            finishOldRead.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void cacheGenerationFailureFallsBackToDatabaseWithoutWriting() {
+        SessionCache unavailable = mock(SessionCache.class);
+        when(unavailable.tryLock(1L, 5)).thenReturn(true);
+        when(userMapper.selectById(1L)).thenReturn(user(1, 2, 1));
+        when(userMapper.selectRoleCodes(1L)).thenReturn(List.of("ROLE_USER"));
+        when(userMapper.selectPermCodes(1L)).thenReturn(List.of());
+        SessionStateService fallback = new SessionStateService(unavailable, userMapper, 300, 0, 30);
+
+        assertThat(fallback.load(1L).tokenVersion()).isEqualTo(2);
+        verify(userMapper, times(1)).selectById(1L);
+        verify(unavailable, never()).putIfCurrent(any(), any(), any(), anyLong());
+    }
+
+    @Test
     void singleFlightOnlyOneThreadHitsDb() throws Exception {
         AtomicInteger dbCalls = new AtomicInteger();
         when(userMapper.selectById(anyLong())).thenAnswer(inv -> {
@@ -138,7 +188,7 @@ class SessionStateServiceTest {
 
         SessionState state = jittered.load(1L);
         // 立即命中说明写入成功（TTL 至少 100s，抖动不会让它立刻过期）
-        cache.put(2L, state, 100 + new java.util.Random().nextInt(50));
+        cache.putIfCurrent(2L, cache.generation(2L), state, 100 + new java.util.Random().nextInt(50));
         assertThat(cache.get(2L)).isNotNull();
     }
 }

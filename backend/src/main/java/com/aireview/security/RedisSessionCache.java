@@ -1,17 +1,27 @@
 package com.aireview.security;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 /** Redis 会话缓存：JSON 序列化 SessionState，带 TTL。异常时降级，不影响主链路。 */
 public class RedisSessionCache implements SessionCache {
     private static final Logger log = LoggerFactory.getLogger(RedisSessionCache.class);
     private static final String PREFIX = "aireview:session:";
     private static final String LOCK = "aireview:session:lock:";
+    private static final String GENERATION = "aireview:session:generation:";
+    private static final DefaultRedisScript<Long> PUT_IF_CURRENT = new DefaultRedisScript<>(
+        "if redis.call('GET', KEYS[2]) == ARGV[1] then "
+            + "redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]); return 1 end; return 0",
+        Long.class);
+    private static final DefaultRedisScript<Long> INVALIDATE = new DefaultRedisScript<>(
+        "redis.call('SET', KEYS[2], ARGV[1]); return redis.call('DEL', KEYS[1])",
+        Long.class);
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -36,19 +46,38 @@ public class RedisSessionCache implements SessionCache {
     }
 
     @Override
-    public void put(Long userId, SessionState state, long ttlSeconds) {
+    public String generation(Long userId) {
+        try {
+            String key = GENERATION + userId;
+            redis.opsForValue().setIfAbsent(key, UUID.randomUUID().toString());
+            return redis.opsForValue().get(key);
+        } catch (Exception exception) {
+            log.warn("获取会话缓存令牌失败，跳过回填 userId={}: {}", userId, exception.getMessage());
+            return null;
+        }
+    }
+
+    @Override
+    public boolean putIfCurrent(Long userId, String generation, SessionState state, long ttlSeconds) {
+        if (generation == null) {
+            return false;
+        }
         try {
             String json = objectMapper.writeValueAsString(state);
-            redis.opsForValue().set(PREFIX + userId, json, Duration.ofSeconds(ttlSeconds));
+            Long result = redis.execute(PUT_IF_CURRENT, List.of(PREFIX + userId, GENERATION + userId),
+                generation, json, String.valueOf(ttlSeconds));
+            return Long.valueOf(1).equals(result);
         } catch (Exception exception) {
             log.warn("写入会话缓存失败，降级直连 userId={}: {}", userId, exception.getMessage());
+            return false;
         }
     }
 
     @Override
     public void invalidate(Long userId) {
         try {
-            redis.delete(PREFIX + userId);
+            redis.execute(INVALIDATE, List.of(PREFIX + userId, GENERATION + userId),
+                UUID.randomUUID().toString());
         } catch (Exception exception) {
             log.warn("清除会话缓存失败 userId={}: {}", userId, exception.getMessage());
         }

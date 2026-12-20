@@ -67,9 +67,13 @@ public class SessionStateService {
                 if (again != null) {
                     return again;
                 }
+                String generation = cache.generation(userId);
+                if (generation == null) {
+                    return loadFromDb(userId);
+                }
                 SessionState fresh = loadFromDb(userId);
-                cache.put(userId, fresh, ttlFor(fresh));
-                return fresh;
+                return cache.putIfCurrent(userId, generation, fresh, ttlFor(fresh))
+                    ? fresh : loadFromDb(userId);
             } finally {
                 cache.releaseLock(userId);
             }
@@ -96,7 +100,7 @@ public class SessionStateService {
     }
 
     /**
-     * 内存数据库--4：事务提交后失效缓存；并发读请求仍可能回填旧值。
+     * 内存数据库--4：事务提交后失效，缓存可用时用代次令牌阻止旧查询回填。
      * 无事务上下文时立即失效。
      */
     public void invalidateAfterCommit(Long userId) {
