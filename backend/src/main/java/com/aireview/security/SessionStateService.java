@@ -96,7 +96,7 @@ public class SessionStateService {
     }
 
     /**
-     * 内存数据库--4：事务提交后再失效，避免并发请求把旧值回填。
+     * 内存数据库--4：事务提交后失效缓存；并发读请求仍可能回填旧值。
      * 无事务上下文时立即失效。
      */
     public void invalidateAfterCommit(Long userId) {

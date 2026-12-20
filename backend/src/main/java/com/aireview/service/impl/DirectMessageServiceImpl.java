@@ -139,6 +139,7 @@ public class DirectMessageServiceImpl implements DirectMessageService {
 
     @Override
     @Transactional
+    // 实时聊天与 WebSocket--4：重新进入私信时读取已保存的历史消息；当前不是 WebSocket。
     public List<MessageVO> messages(Long conversationId) {
         Long userId = UserContext.require();
         ConversationMember membership = requireMember(conversationId, userId);
