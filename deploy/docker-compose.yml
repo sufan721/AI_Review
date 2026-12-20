@@ -1,3 +1,4 @@
+# 部署--后端：Docker Compose 编排应用、数据库与第三方组件，健康检查控制启动顺序。
 services:
   mysql:
     image: mysql:8.4

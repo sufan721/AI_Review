@@ -5,6 +5,7 @@ import { getToken } from '../api/request'
 import { useAuthStore } from './auth'
 import type { Conversation, Message, MessageEvent } from '../types/message'
 
+// 消息--前端：会话状态、乐观发送与 SSE 消息推送。
 export const useMessagesStore = defineStore('messages', () => {
   const conversations = ref<Conversation[]>([])
   const activeId = ref<number | null>(null)
@@ -24,7 +25,6 @@ export const useMessagesStore = defineStore('messages', () => {
   async function fetchConversations(): Promise<void> {
     conversations.value = await messageApi.listConversations()
   }
-
   async function openConversation(id: number): Promise<void> {
     if (activeId.value !== id) messages.value = []
     activeId.value = id
@@ -195,14 +195,14 @@ function openStream(
               try {
                 onEvent(JSON.parse(payload) as MessageEvent)
               } catch {
-                // 忽略无法解析的事件
+                // Ignore malformed push events; history remains available through the REST API.
               }
             }
           }
         }
       }
     } catch {
-      // 连接状态在页面提示，稍后重连。
+      // Connection status is shown in the page; reconnect after a bounded delay.
     } finally {
       if (watchdog !== null) {
         clearTimeout(watchdog)

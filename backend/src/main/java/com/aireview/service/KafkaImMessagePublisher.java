@@ -8,7 +8,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * 用 Kafka 发布 IM 事件：以用户 ID 作为 key，保证同一用户的事件落在同一分区、保持顺序。
+ * 消息--后端：Kafka 使用用户 ID 作为 key 保序广播，数据库消息作为持久来源。
  *
  * <p>发送失败只记日志不影响主流程：消息本身已落库，聊天可用性优先于实时推送。
  */

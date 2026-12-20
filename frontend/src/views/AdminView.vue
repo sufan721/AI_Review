@@ -1,3 +1,4 @@
+<!-- 管理后台--前端：用户、角色、权限、日志、持久化与附件存储管理入口。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'

@@ -31,7 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * 笔记关键词全文搜索：ES 是可重建副本，MySQL 是主数据源。
+ * 笔记搜索--后端：Elasticsearch 全文搜索是可重建副本，MySQL 是主数据源。
  * 所有写入口统一用「版本化 tombstone + 仅更高版本覆盖」的 scripted upsert，
  * 内容与删除标记都按 {@code searchVersion} 比较，只有更高版本状态才能覆盖。
  */
@@ -248,7 +248,8 @@ public class NoteSearchService {
     }
 
     /**
-     * 孤儿对账：ES 里存在、但 MySQL 已无该 id 的内容文档 → 写版本化 tombstone（不物理删除）。
+     * 笔记搜索--后端：孤儿对账按 noteId 使用 search_after 游标，避免深分页窗口上限。
+     * ES 里存在、但 MySQL 已无该 id 的内容文档 → 写版本化 tombstone（不物理删除）。
      * 删除版本优先取账本 {@code note_tombstone}，无账本时按 ES 现有版本 + 1 兜底。
      */
     private long reconcileOrphans() {

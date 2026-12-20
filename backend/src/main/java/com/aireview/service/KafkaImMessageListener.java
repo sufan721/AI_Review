@@ -8,8 +8,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 
 /**
- * IM 事件消费者：每个实例使用独立消费者组，Kafka 会把事件广播到所有实例；
- * 实例只把事件投递给本机持有的 SSE 连接，因此用户连到哪个实例都能收到消息。
+ * 消息--后端：每个实例使用独立消费者组，Kafka 将事件广播到各实例；
+ * 消息正文已在数据库持久化，客户端重连后回源恢复。
  */
 @Service
 public class KafkaImMessageListener {

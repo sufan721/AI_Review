@@ -26,7 +26,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 大屏数据缓存：请求先读 Redis，未命中再回源 MySQL 并把结果写回。
+ * 仪表盘--后端：请求先读 Redis，未命中再回源 MySQL 并把结果写回。
  *
  * <p>设计要点：
  * <ul>

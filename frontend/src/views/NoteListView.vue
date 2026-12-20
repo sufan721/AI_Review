@@ -1,3 +1,4 @@
+<!-- 笔记--前端：笔记列表、置顶、归档、筛选与全文检索入口。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'

@@ -1,3 +1,4 @@
+<!-- 笔记--前端：Markdown 编辑、自动保存、AI 推荐与笔记行为反馈。 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

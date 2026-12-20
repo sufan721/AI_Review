@@ -1,9 +1,11 @@
+<!-- 仪表盘--前端：用户用量、排名趋势与 ECharts 数据大屏。 -->
 <script setup lang="ts">
 // Vue 组合式 API
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 // 大屏各子组件
 import DashboardCard from '../components/dashboard/DashboardCard.vue'
 import MyUsageDetail from '../components/dashboard/MyUsageDetail.vue'
+// 仪表盘--前端：TokenTrendChart 使用 ECharts 展示数据大屏图表。
 import TokenTrendChart from '../components/dashboard/TokenTrendChart.vue'
 import UserDetailPanel from '../components/dashboard/UserDetailPanel.vue'
 import UserRankTable from '../components/dashboard/UserRankTable.vue'

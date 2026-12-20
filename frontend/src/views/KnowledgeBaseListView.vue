@@ -1,3 +1,4 @@
+<!-- 知识库--前端：知识库创建、成员管理、资料关联与问答入口。 -->
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import KnowledgeBaseItem from '../components/knowledgeBase/KnowledgeBaseItem.vue'

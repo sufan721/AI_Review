@@ -15,8 +15,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 /**
- * 索引流水线：读取资料当前内容与版本 → 清洗切片 → 持久化切片 → 批量嵌入 →
- * 整体替换向量 → 标记已索引；任一步失败则标记 FAILED 并记录原因，重试幂等。
+ * 知识库--后端：索引流水线读取权威内容与版本，持久化切片后批量嵌入并整体替换向量；
+ * 任一步失败则标记 FAILED 并记录原因，重试幂等。
  */
 @Service
 public class IndexingServiceImpl implements IndexingService {

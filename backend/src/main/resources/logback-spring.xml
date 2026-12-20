@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- 日志后端：Logback 输出控制台与按大小/日期滚动的应用日志文件。 -->
 <configuration>
     <!-- 日志格式：时间、级别、线程、logger、traceId、消息 -->
     <property name="LOG_PATTERN"

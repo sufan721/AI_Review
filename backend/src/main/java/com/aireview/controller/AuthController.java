@@ -1,3 +1,4 @@
+// 登录认证--后端：密码、短信、邮件、SSO 登录与令牌刷新接口。
 package com.aireview.controller;
 
 import com.aireview.common.Result;

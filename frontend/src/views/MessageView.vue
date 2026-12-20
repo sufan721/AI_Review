@@ -1,3 +1,4 @@
+<!-- 消息--前端：私信会话、用户搜索、乐观发送与 SSE 实时刷新。 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { messageApi } from '../api/message'

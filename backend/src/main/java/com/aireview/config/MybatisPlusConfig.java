@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @MapperScan("com.aireview.mapper")
 public class MybatisPlusConfig {
+    // 数据持久化--后端：MyBatis-Plus 为实体映射与查询提供持久化组件。
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();

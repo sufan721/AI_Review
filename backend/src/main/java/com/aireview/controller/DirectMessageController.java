@@ -1,3 +1,4 @@
+// 消息--后端：私信会话、未读状态、历史消息与发送接口。
 package com.aireview.controller;
 
 import com.aireview.common.Result;

@@ -1,4 +1,5 @@
 // 本类所在的包：Controller 层
+// 仪表盘--后端：用户排名、Token 用量和存储统计接口。
 package com.aireview.controller;
 
 // 统一响应包装类：把数据包成 Result

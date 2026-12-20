@@ -1,3 +1,4 @@
+<!-- 资料附件--前端：资料上传、索引状态、下载与删除管理。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { documentApi } from '../api/document'

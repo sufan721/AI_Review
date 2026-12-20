@@ -153,6 +153,7 @@ async function fetchSuggestions(seq: number): Promise<void> {
   }
 }
 
+// 笔记推荐--前端：记录展示、浏览、插入和刷新行为，供偏好统计与实时推荐使用。
 // 换一批：上报 REFRESH 行为后重新请求
 function refreshAi(): void {
   // 未就绪或正在加载则不处理

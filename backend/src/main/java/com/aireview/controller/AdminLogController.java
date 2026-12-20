@@ -1,4 +1,5 @@
 // 本类所在的包：Controller 层
+// 日志--后端：运行日志、登录日志和操作日志查询接口。
 package com.aireview.controller;
 
 // 分页结果包装类

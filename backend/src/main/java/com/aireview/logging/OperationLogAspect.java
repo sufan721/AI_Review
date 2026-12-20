@@ -59,7 +59,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 操作日志切面：拦截 {@link OperationLog} 标注的接口，记录操作人、模块、动作、参数、
+ * 日志--后端：通过 Spring AOP 记录操作人、模块、动作、脱敏参数、
  * 结果、耗时、客户端 IP 与 traceId。
  *
  * <p>约束：
