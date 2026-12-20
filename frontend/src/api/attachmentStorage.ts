@@ -1,4 +1,4 @@
-import { del, getToken, post, put, request } from './request'
+import { del, getToken, put, request } from './request'
 import type {
   AttachmentItem,
   AttachmentStorageSetting,
