@@ -233,7 +233,7 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T mysql
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build backend frontend
 ```
 
-容器中的后端使用 Compose 服务名连接 MySQL `mysql:3306`、Redis `redis:6379`、Kafka `kafka:9092`、Milvus `milvus:19530`，不要改成宿主机映射地址；本机 IDE 启动后端时用 `localhost:9094`（Kafka 的 EXTERNAL 监听端口）。远程机器直连 Kafka 时把 `deploy/.env` 的 `KAFKA_EXTERNAL_HOST` 改成部署机地址。默认后端 http://localhost:8080 、前端 http://localhost:8088 ，可在 `deploy/.env` 自定义端口。
+容器中的后端使用 Compose 服务名连接 MySQL `mysql:3306`、Redis `redis:6379`、Kafka `kafka:9092`、Milvus `milvus:19530`、Elasticsearch `elasticsearch:9200`，不要改成宿主机映射地址。`ES_PORT` 控制 ES 宿主机映射端口；仅连接其他 ES 服务时才需调整后端的 `ES_HOST` 和 `ES_BACKEND_PORT`。本机 IDE 启动后端时用 `localhost:9094`（Kafka 的 EXTERNAL 监听端口）。远程机器直连 Kafka 时把 `deploy/.env` 的 `KAFKA_EXTERNAL_HOST` 改成部署机地址。默认后端 http://localhost:8080 、前端 http://localhost:8088 ，可在 `deploy/.env` 自定义端口。
 
 查看后端日志：
 
