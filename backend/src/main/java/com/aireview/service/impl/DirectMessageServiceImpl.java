@@ -185,6 +185,7 @@ public class DirectMessageServiceImpl implements DirectMessageService {
         MessageVO vo = toMessageVO(message);
         List<Long> affectedUsers = new ArrayList<>(recipientIds);
         affectedUsers.add(userId);
+        // 消息队列--3、项目搭建与数据持久化--12：提交后先失效缓存，再通知接收方。
         transactionSync.afterCommit(() -> {
             cache.evictMessages(conversationId);
             cache.evictConversations(affectedUsers.toArray(Long[]::new));
