@@ -180,6 +180,7 @@ public class AttachmentServiceImpl implements AttachmentService {
         } else {
             requireTransaction();
             Path file = fsPath(attachment);
+            // 项目搭建与数据持久化--12：数据库提交后再删除文件，避免回滚造成附件丢失。
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
@@ -266,6 +267,7 @@ public class AttachmentServiceImpl implements AttachmentService {
         }
     }
 
+    // 项目搭建与数据持久化--12：事务回滚时清理新上传的文件。
     private static void deleteOnRollback(Path file) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
