@@ -33,6 +33,8 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -84,14 +86,18 @@ public class AttachmentServiceImpl implements AttachmentService {
         Path written = null;
         try {
             if (setting.mode() == AttachmentStorageSetting.Mode.LOCAL_FS) {
+                requireTransaction();
                 Path root = Path.of(setting.localDir()).toAbsolutePath().normalize();
                 Files.createDirectories(root);
                 String relative = LocalDate.now().format(DATE_DIR) + "/"
                     + UUID.randomUUID().toString().replace("-", "") + extensionOf(safeName);
-                written = root.resolve(relative).normalize();
-                assertInside(root, written);
+                Path target = root.resolve(relative).normalize();
+                assertInside(root, target);
                 // 文件落在 root/yyyy/MM/ 下，必须先建到父目录，否则 Files.write 抛 IOException
-                Files.createDirectories(written.getParent());
+                Files.createDirectories(target.getParent());
+                Files.createFile(target);
+                written = target;
+                deleteOnRollback(target);
                 Files.write(written, bytes);
                 attachment.setStorageKey(relative);
                 attachmentMapper.insert(attachment);
@@ -172,12 +178,14 @@ public class AttachmentServiceImpl implements AttachmentService {
         if (MODE_DB.equals(attachment.getStorageMode())) {
             attachmentBlobMapper.deleteById(attachment.getId());
         } else {
+            requireTransaction();
             Path file = fsPath(attachment);
-            try {
-                Files.deleteIfExists(file);
-            } catch (IOException exception) {
-                log.warn("删除附件文件失败: {}", file, exception);
-            }
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deleteFile(file);
+                }
+            });
         }
         attachmentMapper.deleteById(attachment.getId());
     }
@@ -240,11 +248,35 @@ public class AttachmentServiceImpl implements AttachmentService {
         if (written == null) {
             return;
         }
+        deleteFile(written);
+    }
+
+    private static void deleteFile(Path file) {
         try {
-            Files.deleteIfExists(written);
-        } catch (IOException ignored) {
-            // 补偿失败仅记录，主异常继续抛出
+            Files.deleteIfExists(file);
+        } catch (IOException exception) {
+            log.warn("删除附件文件失败: {}", file, exception);
         }
+    }
+
+    private static void requireTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+            || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("文件附件操作需要事务");
+        }
+    }
+
+    private static void deleteOnRollback(Path file) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    deleteFile(file);
+                } else if (status == STATUS_UNKNOWN) {
+                    log.warn("附件事务状态未知，保留文件以避免数据丢失: {}", file);
+                }
+            }
+        });
     }
 
     private static boolean isWritable(Path directory) {
