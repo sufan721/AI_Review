@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aireview.support.AbstractIntegrationTest;
+import com.aireview.search.NoteSearchService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -36,6 +38,7 @@ class PersistenceControllerTest extends AbstractIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @MockBean private NoteSearchService noteSearchService;
 
     @TempDir private Path backupDir;
 
@@ -72,6 +75,9 @@ class PersistenceControllerTest extends AbstractIntegrationTest {
         String title = "快照往返测试";
         String content = "# 正文\n\n恢复后应原样回来";
         createNote(admin, title, content);
+        for (int i = 0; i < 8; i++) {
+            createNote(admin, "恢复索引测试" + i, "恢复后的正文 " + i);
+        }
 
         saveSetting(admin, backupDir.toString(), "0 0 3 * * *", false, 30);
 
@@ -117,9 +123,18 @@ class PersistenceControllerTest extends AbstractIntegrationTest {
                 .header("Authorization", "Bearer " + admin))
             .andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
-        assertEquals(1, notes.path("total").asLong());
-        assertEquals(title, notes.path("records").get(0).path("title").asText());
-        assertEquals(content, jdbcTemplate.queryForObject("SELECT content FROM note", String.class));
+        assertEquals(9, notes.path("total").asLong());
+        assertEquals(content, jdbcTemplate.queryForObject(
+            "SELECT content FROM note WHERE title = ?", String.class, title));
+
+        for (int attempt = 0; attempt < 100; attempt++) {
+            if (jdbcTemplate.queryForObject("SELECT COUNT(*) FROM note WHERE index_status='INDEXED'", Integer.class) == 9) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        assertEquals(9, jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM note WHERE index_status='INDEXED'", Integer.class));
 
         // 恢复前必须自动生成一份 PRE_RESTORE 快照并长期保留
         mockMvc.perform(get("/api/admin/persistence/backups")
