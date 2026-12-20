@@ -1,44 +1,66 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- MyBatis 映射文件 DTD 声明，约束 XML 结构 -->
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- namespace 绑定到 DashboardMapper 接口，方法名与 select id 一一对应 -->
 <mapper namespace="com.aireview.mapper.DashboardMapper">
 
+    <!-- 按用户汇总 Token 用量：SUM 总量、COUNT 调用次数、MAX 最近活跃时间 -->
     <select id="sumTokensByUser" resultType="com.aireview.dto.DashboardUserUsageRow">
+        <!-- user_id 映射为 userId -->
         SELECT user_id            AS userId,
+               <!-- 该用户 Token 总量 -->
                SUM(total_tokens)  AS tokens,
+               <!-- 该用户调用次数（明细条数） -->
                COUNT(*)           AS calls,
+               <!-- 该用户最近一次调用时间 -->
                MAX(created_at)    AS lastActiveAt
         FROM token_usage
+        <!-- where 动态拼接：只有传入 from 时才加时间下限 -->
         <where>
             <if test="from != null">created_at &gt;= #{from}</if>
         </where>
+        <!-- 按用户分组 -->
         GROUP BY user_id
     </select>
 
     <!-- 存储占用口径：附件实际字节 + 文档文件大小 + 笔记正文 UTF-8 字节数 -->
     <select id="sumStorageByUser" resultType="com.aireview.dto.DashboardStorageRow">
+        <!-- 对三张表的每用户字节数做 UNION ALL 后再汇总 -->
         SELECT t.userId, SUM(t.bytes) AS bytes
         FROM (
+            <!-- 附件：按用户汇总 size_bytes，无记录补 0 -->
             SELECT user_id AS userId, COALESCE(SUM(size_bytes), 0) AS bytes FROM attachment GROUP BY user_id
             UNION ALL
+            <!-- 文档：按用户汇总 file_size -->
             SELECT user_id AS userId, COALESCE(SUM(file_size), 0) AS bytes FROM document GROUP BY user_id
             UNION ALL
+            <!-- 笔记：按用户汇总正文 UTF-8 字节长度 -->
             SELECT user_id AS userId, COALESCE(SUM(OCTET_LENGTH(content)), 0) AS bytes FROM note GROUP BY user_id
         ) t
+        <!-- 对合并后的行再按用户汇总 -->
         GROUP BY t.userId
     </select>
 
+    <!-- 按天汇总：bucket 为 yyyy-MM-dd -->
     <select id="trendByDay" resultType="com.aireview.dto.DashboardTrendRow">
+        <!-- 日期格式化为桶标签 -->
         SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS bucket,
+               <!-- 当天 Token 总量 -->
                SUM(total_tokens)                   AS tokens,
+               <!-- 当天调用次数 -->
                COUNT(*)                            AS calls
         FROM token_usage
+        <!-- 只统计起始时间之后 -->
         WHERE created_at &gt;= #{from}
+        <!-- 传了 userId 则只看该用户 -->
         <if test="userId != null">AND user_id = #{userId}</if>
         GROUP BY bucket
         ORDER BY bucket
     </select>
 
+    <!-- 按周汇总：bucket 为每周周一日期（yyyy-MM-dd） -->
     <select id="trendByWeek" resultType="com.aireview.dto.DashboardTrendRow">
+        <!-- 用 WEEKDAY 把日期回退到本周周一，再格式化 -->
         SELECT DATE_FORMAT(DATE_SUB(created_at, INTERVAL WEEKDAY(created_at) DAY), '%Y-%m-%d') AS bucket,
                SUM(total_tokens)                                                               AS tokens,
                COUNT(*)                                                                        AS calls
@@ -49,7 +71,9 @@
         ORDER BY bucket
     </select>
 
+    <!-- 按月汇总：bucket 为 yyyy-MM -->
     <select id="trendByMonth" resultType="com.aireview.dto.DashboardTrendRow">
+        <!-- 月份格式化为桶标签 -->
         SELECT DATE_FORMAT(created_at, '%Y-%m') AS bucket,
                SUM(total_tokens)                AS tokens,
                COUNT(*)                         AS calls
@@ -60,11 +84,15 @@
         ORDER BY bucket
     </select>
 
+    <!-- 某用户的场景分布：按 scene 分组，按 Token 降序 -->
     <select id="sceneBreakdown" resultType="com.aireview.dto.DashboardSceneRow">
         SELECT scene,
+               <!-- 该场景 Token 总量 -->
                SUM(total_tokens) AS tokens,
+               <!-- 该场景调用次数 -->
                COUNT(*)          AS calls
         FROM token_usage
+        <!-- 可选按用户过滤 -->
         <where>
             <if test="userId != null">user_id = #{userId}</if>
         </where>

@@ -1,9 +1,15 @@
+// 本类所在的包：实体层
 package com.aireview.entity;
 
+// MyBatis-Plus 主键策略枚举
 import com.baomidou.mybatisplus.annotation.IdType;
+// MyBatis-Plus 主键注解
 import com.baomidou.mybatisplus.annotation.TableId;
+// MyBatis-Plus 表名注解
 import com.baomidou.mybatisplus.annotation.TableName;
+// 本地日期时间：事件发生时间
 import java.time.LocalDateTime;
+// Lombok：自动生成 getter/setter
 import lombok.Data;
 
 /**
@@ -13,11 +19,14 @@ import lombok.Data;
  * {@code NoteRecommendationFeedbackService} 写入并聚合为用户的插入偏好（特征实时计算）。
  */
 @Data
+// 映射数据库表 note_recommendation_event
 @TableName("note_recommendation_event")
 public class NoteRecommendationEvent {
+    // 主键，数据库自增
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    // 用户 id
     private Long userId;
 
     /** 触发时正在编辑的笔记；新建未保存时为 null。 */
@@ -32,5 +41,6 @@ public class NoteRecommendationEvent {
     /** SHOWN 曝光 / VIEWED 查看详情 / INSERTED 添加 / REFRESH 换一批。 */
     private String action;
 
+    // 事件发生时间
     private LocalDateTime createdAt;
 }

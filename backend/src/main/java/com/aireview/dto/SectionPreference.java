@@ -1,3 +1,4 @@
+// 本类所在的包：DTO 层
 package com.aireview.dto;
 
 /**
@@ -5,5 +6,8 @@ package com.aireview.dto;
  *
  * <p>{@code section} 为「笔记末尾」时表示无小节目标的建议。
  */
-public record SectionPreference(String section, int insertCount) {
+public record SectionPreference(
+    String section,   // 目标小节标题（或「笔记末尾」）
+    int insertCount   // 该小节被「添加」的次数
+) {
 }

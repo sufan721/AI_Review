@@ -1,6 +1,9 @@
+// 本类所在的包：Mapper 层
 package com.aireview.mapper;
 
+// 登录日志实体
 import com.aireview.entity.LoginLog;
+// MyBatis-Plus 基础 Mapper
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 
 /**

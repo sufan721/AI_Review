@@ -111,7 +111,7 @@ public class AuthServiceImpl implements AuthService {
             user.getUsername(), firstUser, firstUser ? ADMIN_ROLE : USER_ROLE);
         return tokenService.issue(userMapper.selectById(user.getId()));
     }
-
+    //login 主流程
     @Override
     public LoginResponse login(LoginRequest request, String ip, String userAgent) {
         captchaService.validateAndConsume(request.captchaKey(), request.captchaCode());
@@ -190,7 +190,7 @@ public class AuthServiceImpl implements AuthService {
         tokenService.invalidateSession(userId);
         log.info("用户改密码成功 userId={}", userId);
     }
-
+    //登陆失败处理
     private void handleFail(User user, String ip, String userAgent) {
         int current = user.getFailCount() == null ? 0 : user.getFailCount();
         int newCount = current + 1;

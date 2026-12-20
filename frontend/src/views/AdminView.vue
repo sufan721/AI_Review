@@ -483,22 +483,35 @@ async function doDownloadAttachment(item: AttachmentItem): Promise<void> {
 }
 
 // ---- 运行日志 ----
+// 运行日志级别筛选（默认 ALL 表示不过滤）
 const logLevel = ref<LogLevelFilter>('ALL')
+// 运行日志关键字
 const logKeyword = ref('')
+// 运行日志 traceId
 const logTraceId = ref('')
+// 运行日志条目列表
 const logItems = ref<LogEntry[]>([])
+// 运行日志下一页页码
 const logNextPage = ref(1)
+// 运行日志总条数
 const logTotal = ref(0)
+// 是否还有更多运行日志
 const logHasMore = ref(false)
+// 运行日志加载态
 const logLoading = ref(false)
+// 当前展开详情的运行日志下标（null 表示无）
 const expandedLog = ref<number | null>(null)
 
+// 加载运行日志：reset 为 true 重新加载第一页，否则追加下一页
 async function loadLogs(reset: boolean): Promise<void> {
+  // 已在加载则直接返回，避免并发重复请求
   if (logLoading.value) return
   logLoading.value = true
   error.value = ''
   try {
+    // 重置时从第 1 页开始，否则用下一页页码
     const page = reset ? 1 : logNextPage.value
+    // 调用运行日志接口（每页 50 条）
     const data = await adminApi.logs({
       page,
       size: 50,
@@ -506,6 +519,7 @@ async function loadLogs(reset: boolean): Promise<void> {
       keyword: logKeyword.value,
       traceId: logTraceId.value,
     })
+    // 重置则覆盖，否则在原列表后追加
     logItems.value = reset ? data.items : [...logItems.value, ...data.items]
     logNextPage.value = page + 1
     logTotal.value = data.total
@@ -517,60 +531,83 @@ async function loadLogs(reset: boolean): Promise<void> {
   }
 }
 
+// 刷新运行日志（回到第一页重新加载）
 function refreshLogs(): void {
   void loadLogs(true)
 }
 
+// 加载更多运行日志
 function loadMoreLogs(): void {
   void loadLogs(false)
 }
 
+// 应用运行日志筛选（回到第一页）
 function applyLogFilters(): void {
   void loadLogs(true)
 }
 
+// 展开 / 收起某条运行日志（再点同一行则收起）
 function toggleLog(index: number): void {
   expandedLog.value = expandedLog.value === index ? null : index
 }
 
 // ---- 日志中心：运行 / 登录 / 操作 三个标签页 ----
+// 三个标签页配置
 const LOG_TABS: { id: LogTab; label: string }[] = [
   { id: 'runtime', label: '运行日志' },
   { id: 'login', label: '登录日志' },
   { id: 'operation', label: '操作日志' },
 ]
+// 当前激活的日志标签页
 const logTab = ref<LogTab>('runtime')
 
+// 切换标签页：首次进入时懒加载对应数据
 function switchLogTab(tab: LogTab): void {
   logTab.value = tab
+  // 首次进入登录日志页且尚未加载过则加载
   if (tab === 'login' && loginLogItems.value.length === 0) void loadLoginLogs(1)
+  // 首次进入操作日志页且尚未加载过则加载
   if (tab === 'operation' && operationLogItems.value.length === 0) void loadOperationLogs(1)
 }
 
+// 刷新当前激活标签页的数据
 function refreshActiveLogs(): void {
   if (logTab.value === 'runtime') {
+    // 运行日志刷新
     refreshLogs()
   } else if (logTab.value === 'login') {
+    // 登录日志刷新到当前页
     void loadLoginLogs(loginLogPage.value)
   } else {
+    // 操作日志刷新到当前页
     void loadOperationLogs(operationLogPage.value)
   }
 }
 
 // ---- 登录日志 ----
+// 登录日志每页条数
 const LOGIN_PAGE_SIZE = 20
+// 登录日志筛选条件
 const loginFilters = reactive<LoginLogFilters>({ username: '', loginType: '', success: '', keyword: '' })
+// 登录日志条目列表
 const loginLogItems = ref<LoginLogItem[]>([])
+// 登录日志总条数
 const loginLogTotal = ref(0)
+// 登录日志当前页
 const loginLogPage = ref(1)
+// 登录日志加载态
 const loginLogLoading = ref(false)
+// 登录日志总页数（至少 1 页）
 const loginLogTotalPages = computed(() => Math.max(1, Math.ceil(loginLogTotal.value / LOGIN_PAGE_SIZE)))
 
+// 加载指定页的登录日志
 async function loadLoginLogs(page: number): Promise<void> {
+  // 已在加载则返回
   if (loginLogLoading.value) return
   loginLogLoading.value = true
   error.value = ''
   try {
+    // 调用登录日志接口
     const data = await adminApi.loginLogs({
       page,
       size: LOGIN_PAGE_SIZE,
@@ -579,6 +616,7 @@ async function loadLoginLogs(page: number): Promise<void> {
       success: loginFilters.success,
       keyword: loginFilters.keyword,
     })
+    // 更新条目、总数与当前页
     loginLogItems.value = data.records
     loginLogTotal.value = data.total
     loginLogPage.value = data.page
@@ -589,26 +627,38 @@ async function loadLoginLogs(page: number): Promise<void> {
   }
 }
 
+// 应用登录日志筛选（回到第 1 页）
 function applyLoginFilters(): void {
   void loadLoginLogs(1)
 }
 
 // ---- 操作日志 ----
+// 操作日志每页条数
 const OPERATION_PAGE_SIZE = 20
+// 操作日志筛选条件
 const operationFilters = reactive<OperationLogFilters>({ module: '', username: '', success: '', keyword: '' })
+// 操作日志条目列表
 const operationLogItems = ref<OperationLogItem[]>([])
+// 操作日志总条数
 const operationLogTotal = ref(0)
+// 操作日志当前页
 const operationLogPage = ref(1)
+// 操作日志加载态
 const operationLogLoading = ref(false)
+// 当前展开详情的操作日志下标
 const expandedOperation = ref<number | null>(null)
+// 操作日志总页数（至少 1 页）
 const operationLogTotalPages = computed(() =>
   Math.max(1, Math.ceil(operationLogTotal.value / OPERATION_PAGE_SIZE)))
 
+// 加载指定页的操作日志
 async function loadOperationLogs(page: number): Promise<void> {
+  // 已在加载则返回
   if (operationLogLoading.value) return
   operationLogLoading.value = true
   error.value = ''
   try {
+    // 调用操作日志接口
     const data = await adminApi.operationLogs({
       page,
       size: OPERATION_PAGE_SIZE,
@@ -617,6 +667,7 @@ async function loadOperationLogs(page: number): Promise<void> {
       success: operationFilters.success,
       keyword: operationFilters.keyword,
     })
+    // 更新条目、总数、当前页，并收起展开的详情
     operationLogItems.value = data.records
     operationLogTotal.value = data.total
     operationLogPage.value = data.page
@@ -628,18 +679,23 @@ async function loadOperationLogs(page: number): Promise<void> {
   }
 }
 
+// 应用操作日志筛选（回到第 1 页）
 function applyOperationFilters(): void {
   void loadOperationLogs(1)
 }
 
+// 展开 / 收起某条操作日志详情
 function toggleOperation(index: number): void {
   expandedOperation.value = expandedOperation.value === index ? null : index
 }
 
 /** 登录方式的中文展示。 */
 function loginTypeLabel(type: string | null): string {
+  // 密码登录
   if (type === 'PASSWORD') return '密码登录'
+  // SSO 登录
   if (type === 'SSO') return 'SSO 登录'
+  // 未知类型原样返回，空则显示占位
   return type ?? '—'
 }
 
@@ -1108,12 +1164,16 @@ onUnmounted(() => persistence.cancelPolling())
 
       <!-- 日志中心：运行日志 / 登录日志 / 操作日志 -->
       <section v-else-if="section === 'logs'" class="card">
+        <!-- 卡片头部 -->
         <div class="card__head">
           <h2 class="card__title">日志中心</h2>
+          <!-- 根据当前标签页显示对应总条数 -->
           <span class="card__hint">
             {{ logTab === 'runtime' ? `共 ${logTotal} 条` : logTab === 'login' ? `共 ${loginLogTotal} 条` : `共 ${operationLogTotal} 条` }}
           </span>
+          <!-- 占位撑开空间 -->
           <div class="spacer" />
+          <!-- 刷新按钮：任一标签页加载中则禁用 -->
           <button
             class="btn btn-ghost btn-sm"
             type="button"
@@ -1124,6 +1184,7 @@ onUnmounted(() => persistence.cancelPolling())
           </button>
         </div>
         <div class="card__body">
+          <!-- 三个标签页切换 -->
           <div class="log-tabs" role="tablist">
             <button
               v-for="tab in LOG_TABS"
@@ -1141,28 +1202,38 @@ onUnmounted(() => persistence.cancelPolling())
 
           <!-- 运行日志 -->
           <div v-if="logTab === 'runtime'">
+            <!-- 筛选工具条 -->
             <div class="log-toolbar">
+              <!-- 级别下拉 -->
               <select v-model="logLevel" class="control" aria-label="日志级别" @change="applyLogFilters">
                 <option value="ALL">全部级别</option>
                 <option value="INFO">INFO</option>
                 <option value="WARN">WARN</option>
                 <option value="ERROR">ERROR</option>
               </select>
+              <!-- 关键字输入 -->
               <input v-model="logKeyword" class="control" type="text" placeholder="关键字搜索" @keyup.enter="applyLogFilters" />
+              <!-- traceId 输入 -->
               <input v-model="logTraceId" class="control mono" type="text" placeholder="traceId" @keyup.enter="applyLogFilters" />
+              <!-- 筛选按钮 -->
               <button class="btn btn-ghost btn-sm" type="button" @click="applyLogFilters">筛选</button>
             </div>
 
+            <!-- 空态提示 -->
             <p v-if="logItems.length === 0 && !logLoading" class="panel-empty">暂无日志</p>
+            <!-- 运行日志列表 -->
             <div v-else class="log-list">
               <div v-for="(item, index) in logItems" :key="`${index}-${item.timestamp}`" class="log-row">
+                <!-- 元信息行：时间、级别、traceId -->
                 <div class="log-row__meta">
                   <span class="log-row__time mono">{{ item.timestamp || '—' }}</span>
                   <span class="log-level" :class="logLevelClass(item.level)">{{ item.level }}</span>
                   <span v-if="item.traceId" class="log-row__trace mono" :title="item.traceId">{{ item.traceId }}</span>
                 </div>
+                <!-- 正文行：logger + 消息 -->
                 <div class="log-row__body">
                   <span class="log-row__logger mono">{{ item.logger || '—' }}</span>
+                  <!-- 点击可展开/收起完整消息 -->
                   <div
                     class="log-row__message"
                     :class="{ 'is-expanded': expandedLog === index }"
@@ -1173,6 +1244,7 @@ onUnmounted(() => persistence.cancelPolling())
               </div>
             </div>
 
+            <!-- 加载更多按钮（仅还有更多时显示） -->
             <div v-if="logHasMore" class="log-more">
               <button class="btn btn-ghost btn-sm" type="button" :disabled="logLoading" @click="loadMoreLogs">
                 {{ logLoading ? '加载中…' : '加载更多' }}
@@ -1182,7 +1254,9 @@ onUnmounted(() => persistence.cancelPolling())
 
           <!-- 登录日志 -->
           <div v-else-if="logTab === 'login'">
+            <!-- 筛选工具条 -->
             <div class="log-toolbar">
+              <!-- 用户名 -->
               <input
                 v-model="loginFilters.username"
                 class="control"
@@ -1190,16 +1264,19 @@ onUnmounted(() => persistence.cancelPolling())
                 placeholder="用户名"
                 @keyup.enter="applyLoginFilters"
               />
+              <!-- 登录方式 -->
               <select v-model="loginFilters.loginType" class="control" aria-label="登录方式" @change="applyLoginFilters">
                 <option value="">全部方式</option>
                 <option value="PASSWORD">密码登录</option>
                 <option value="SSO">SSO 登录</option>
               </select>
+              <!-- 登录结果 -->
               <select v-model="loginFilters.success" class="control" aria-label="登录结果" @change="applyLoginFilters">
                 <option value="">全部结果</option>
                 <option value="true">成功</option>
                 <option value="false">失败</option>
               </select>
+              <!-- 说明 / IP 关键字 -->
               <input
                 v-model="loginFilters.keyword"
                 class="control"
@@ -1207,10 +1284,13 @@ onUnmounted(() => persistence.cancelPolling())
                 placeholder="说明 / IP 关键字"
                 @keyup.enter="applyLoginFilters"
               />
+              <!-- 筛选按钮 -->
               <button class="btn btn-ghost btn-sm" type="button" @click="applyLoginFilters">筛选</button>
             </div>
 
+            <!-- 空态提示 -->
             <p v-if="loginLogItems.length === 0 && !loginLogLoading" class="panel-empty">暂无登录日志</p>
+            <!-- 登录日志表格 -->
             <div v-else class="log-table-wrap">
               <table class="log-table">
                 <thead>
@@ -1228,18 +1308,21 @@ onUnmounted(() => persistence.cancelPolling())
                     <td class="mono">{{ item.createdAt }}</td>
                     <td>{{ item.username || '—' }}</td>
                     <td>{{ loginTypeLabel(item.loginType) }}</td>
+                    <!-- 成功/失败徽标 -->
                     <td>
                       <span class="log-result" :class="item.success ? 'is-ok' : 'is-bad'">
                         {{ item.success ? '成功' : '失败' }}
                       </span>
                     </td>
                     <td class="mono">{{ item.clientIp || '—' }}</td>
+                    <!-- 说明列：超长省略，悬停看全文 -->
                     <td class="log-table__message" :title="item.message || ''">{{ item.message || '—' }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
 
+            <!-- 分页（超过一页才显示） -->
             <div v-if="loginLogTotalPages > 1" class="log-pager">
               <button
                 class="btn btn-ghost btn-sm"
@@ -1259,7 +1342,9 @@ onUnmounted(() => persistence.cancelPolling())
 
           <!-- 操作日志 -->
           <div v-else>
+            <!-- 筛选工具条 -->
             <div class="log-toolbar">
+              <!-- 模块 -->
               <input
                 v-model="operationFilters.module"
                 class="control"
@@ -1267,6 +1352,7 @@ onUnmounted(() => persistence.cancelPolling())
                 placeholder="模块，如 笔记"
                 @keyup.enter="applyOperationFilters"
               />
+              <!-- 操作人 -->
               <input
                 v-model="operationFilters.username"
                 class="control"
@@ -1274,11 +1360,13 @@ onUnmounted(() => persistence.cancelPolling())
                 placeholder="操作人"
                 @keyup.enter="applyOperationFilters"
               />
+              <!-- 操作结果 -->
               <select v-model="operationFilters.success" class="control" aria-label="操作结果" @change="applyOperationFilters">
                 <option value="">全部结果</option>
                 <option value="true">成功</option>
                 <option value="false">失败</option>
               </select>
+              <!-- 动作 / 路径关键字 -->
               <input
                 v-model="operationFilters.keyword"
                 class="control"
@@ -1286,12 +1374,15 @@ onUnmounted(() => persistence.cancelPolling())
                 placeholder="动作 / 路径关键字"
                 @keyup.enter="applyOperationFilters"
               />
+              <!-- 筛选按钮 -->
               <button class="btn btn-ghost btn-sm" type="button" @click="applyOperationFilters">筛选</button>
             </div>
 
+            <!-- 空态提示 -->
             <p v-if="operationLogItems.length === 0 && !operationLogLoading" class="panel-empty">
               暂无操作日志。新建 / 修改 / 删除笔记、提问、上传资料、修改配置等写操作会自动记录；纯浏览不会产生操作日志。
             </p>
+            <!-- 操作日志表格 -->
             <div v-else class="log-table-wrap">
               <table class="log-table">
                 <thead>
@@ -1306,12 +1397,15 @@ onUnmounted(() => persistence.cancelPolling())
                   </tr>
                 </thead>
                 <tbody>
+                  <!-- 每条操作日志一个模板，展开时额外渲染详情行 -->
                   <template v-for="(item, index) in operationLogItems" :key="item.id">
+                    <!-- 主行：点击展开/收起详情 -->
                     <tr class="is-clickable" @click="toggleOperation(index)">
                       <td class="mono">{{ item.createdAt }}</td>
                       <td>{{ item.username || (item.userId ? `用户#${item.userId}` : '匿名') }}</td>
                       <td>{{ item.module }}</td>
                       <td>{{ item.action }}</td>
+                      <!-- 成功/失败徽标 -->
                       <td>
                         <span class="log-result" :class="item.success ? 'is-ok' : 'is-bad'">
                           {{ item.success ? '成功' : '失败' }}
@@ -1320,6 +1414,7 @@ onUnmounted(() => persistence.cancelPolling())
                       <td class="mono">{{ item.durationMs }} ms</td>
                       <td class="mono">{{ item.clientIp || '—' }}</td>
                     </tr>
+                    <!-- 详情行：展开时显示请求、参数、失败原因、状态码、traceId -->
                     <tr v-if="expandedOperation === index" class="log-detail">
                       <td colspan="7">
                         <p><span class="log-detail__label">请求</span><span class="mono">{{ item.httpMethod }} {{ item.uri }}</span></p>
@@ -1334,6 +1429,7 @@ onUnmounted(() => persistence.cancelPolling())
               </table>
             </div>
 
+            <!-- 分页（超过一页才显示） -->
             <div v-if="operationLogTotalPages > 1" class="log-pager">
               <button
                 class="btn btn-ghost btn-sm"
@@ -1851,6 +1947,7 @@ onUnmounted(() => persistence.cancelPolling())
 }
 
 /* ---- 运行日志 ---- */
+/* 筛选工具条：横向排列，底部描边，下沉背景 */
 .log-toolbar {
   display: flex;
   gap: var(--space-2);
@@ -1859,30 +1956,36 @@ onUnmounted(() => persistence.cancelPolling())
   background: var(--bg-sunken);
 }
 
+/* 工具条里的下拉：固定宽度 */
 .log-toolbar select {
   flex: none;
   width: 132px;
 }
 
+/* 工具条里的输入框：占据剩余宽度 */
 .log-toolbar input {
   flex: 1;
   min-width: 0;
 }
 
+/* 运行日志列表：纵向排列 */
 .log-list {
   display: flex;
   flex-direction: column;
 }
 
+/* 单条日志行 */
 .log-row {
   padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--border);
 }
 
+/* 最后一行去掉底部描边 */
 .log-row:last-child {
   border-bottom: none;
 }
 
+/* 元信息行：时间、级别、traceId */
 .log-row__meta {
   display: flex;
   align-items: center;
@@ -1890,11 +1993,13 @@ onUnmounted(() => persistence.cancelPolling())
   margin-bottom: 4px;
 }
 
+/* 时间戳 */
 .log-row__time {
   color: var(--fg-muted);
   font-size: 12px;
 }
 
+/* 级别徽标 */
 .log-level {
   flex: none;
   padding: 1px 7px;
@@ -1903,21 +2008,25 @@ onUnmounted(() => persistence.cancelPolling())
   font-weight: 600;
 }
 
+/* INFO 级别徽标 */
 .log-level--info {
   color: var(--fg);
   background: var(--bg-soft);
 }
 
+/* WARN 级别徽标 */
 .log-level--warn {
   color: var(--warning);
   background: var(--warning-soft);
 }
 
+/* ERROR 级别徽标 */
 .log-level--error {
   color: var(--danger);
   background: var(--danger-soft);
 }
 
+/* traceId：超长省略 */
 .log-row__trace {
   max-width: 260px;
   overflow: hidden;
@@ -1927,17 +2036,20 @@ onUnmounted(() => persistence.cancelPolling())
   font-size: 12px;
 }
 
+/* 正文区：logger + 消息 */
 .log-row__body {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
+/* logger 名 */
 .log-row__logger {
   color: var(--fg-muted);
   font-size: 12px;
 }
 
+/* 消息：默认单行省略，可点击展开 */
 .log-row__message {
   color: var(--fg);
   font-size: 13px;
@@ -1948,12 +2060,14 @@ onUnmounted(() => persistence.cancelPolling())
   cursor: pointer;
 }
 
+/* 展开状态：保留换行并允许换行 */
 .log-row__message.is-expanded {
   white-space: pre-wrap;
   word-break: break-all;
   overflow: visible;
 }
 
+/* 加载更多按钮容器 */
 .log-more {
   display: flex;
   justify-content: center;
@@ -1962,6 +2076,7 @@ onUnmounted(() => persistence.cancelPolling())
 }
 
 /* ---- 日志中心：运行 / 登录 / 操作 ---- */
+/* 标签页容器 */
 .log-tabs {
   display: flex;
   gap: 4px;
@@ -1969,6 +2084,7 @@ onUnmounted(() => persistence.cancelPolling())
   border-bottom: 1px solid var(--border);
 }
 
+/* 单个标签页按钮 */
 .log-tab {
   padding: 8px 14px;
   border: none;
@@ -1979,26 +2095,31 @@ onUnmounted(() => persistence.cancelPolling())
   cursor: pointer;
 }
 
+/* 标签页悬停 */
 .log-tab:hover {
   color: var(--fg);
 }
 
+/* 激活的标签页：底部强调线 + 加粗 */
 .log-tab.is-active {
   border-bottom-color: var(--accent);
   color: var(--fg);
   font-weight: 600;
 }
 
+/* 表格容器：允许横向滚动 */
 .log-table-wrap {
   overflow-x: auto;
 }
 
+/* 日志表格 */
 .log-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
 
+/* 表头单元格 */
 .log-table th {
   padding: 10px var(--space-4);
   border-bottom: 1px solid var(--border);
@@ -2010,24 +2131,29 @@ onUnmounted(() => persistence.cancelPolling())
   white-space: nowrap;
 }
 
+/* 表格数据单元格 */
 .log-table td {
   padding: 9px var(--space-4);
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
 
+/* 最后一行去掉底部描边 */
 .log-table tr:last-child td {
   border-bottom: none;
 }
 
+/* 可点击行（操作日志主行） */
 .log-table tr.is-clickable {
   cursor: pointer;
 }
 
+/* 可点击行悬停高亮 */
 .log-table tr.is-clickable:hover td {
   background: var(--bg-soft);
 }
 
+/* 说明列：限宽省略 */
 .log-table__message {
   max-width: 320px;
   overflow: hidden;
@@ -2035,6 +2161,7 @@ onUnmounted(() => persistence.cancelPolling())
   white-space: nowrap;
 }
 
+/* 成功/失败结果徽标 */
 .log-result {
   display: inline-block;
   padding: 1px 8px;
@@ -2043,38 +2170,45 @@ onUnmounted(() => persistence.cancelPolling())
   font-weight: 600;
 }
 
+/* 成功徽标 */
 .log-result.is-ok {
   color: var(--success);
   background: var(--success-soft);
 }
 
+/* 失败徽标 */
 .log-result.is-bad {
   color: var(--danger);
   background: var(--danger-soft);
 }
 
+/* 操作日志详情行 */
 .log-detail td {
   background: var(--bg-sunken);
   font-size: 12px;
 }
 
+/* 详情行里的每条信息 */
 .log-detail p {
   display: flex;
   gap: 8px;
   margin: 2px 0;
 }
 
+/* 详情信息标签 */
 .log-detail__label {
   flex: none;
   width: 64px;
   color: var(--fg-muted);
 }
 
+/* 详情行里的等宽文本允许换行 */
 .log-detail .mono {
   white-space: pre-wrap;
   word-break: break-all;
 }
 
+/* 分页条 */
 .log-pager {
   display: flex;
   align-items: center;
