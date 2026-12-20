@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * 消息--后端：Kafka 使用用户 ID 作为 key 保序广播，数据库消息作为持久来源。
+ * 消息队列--后端：通过 Kafka 发布跨实例消息事件。
  *
  * <p>发送失败只记日志不影响主流程：消息本身已落库，聊天可用性优先于实时推送。
  */

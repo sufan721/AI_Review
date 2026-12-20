@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Milvus 向量库实现。集合在首次写入时惰性创建，地址、集合名、维度与超时均由配置注入。
+ * 数据搜索--后端：Milvus 向量库实现。集合在首次写入时惰性创建，地址、集合名、维度与超时均由配置注入。
  *
  * <p>标量字段：{@code chunk_id}(主键)、{@code user_id}、{@code resource_type}、
  * {@code resource_id}、{@code content_version}、{@code chunk_index}、{@code content}，

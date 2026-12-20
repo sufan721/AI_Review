@@ -12,7 +12,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * IM 读缓存：会话列表和消息列表优先从 Redis 读取，未命中时才回源 MySQL。
+ * 缓存--后端：会话列表和消息列表优先从 Redis 读取，未命中时才回源 MySQL。
  *
  * <p>缓存异常一律降级为回源，不影响聊天可用性。业务数据更新后主动失效缓存。
  */

@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 仪表盘--后端：请求先读 Redis，未命中再回源 MySQL 并把结果写回。
+ * 缓存--后端：使用 Redis 缓存仪表盘数据。
  *
  * <p>设计要点：
  * <ul>

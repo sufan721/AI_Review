@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
-/** Redis 会话缓存：JSON 序列化 SessionState，带 TTL。异常时降级，不影响主链路。 */
+/** 缓存--后端：Redis 会话缓存以 JSON 序列化 SessionState，带 TTL。异常时降级，不影响主链路。 */
 public class RedisSessionCache implements SessionCache {
     private static final Logger log = LoggerFactory.getLogger(RedisSessionCache.class);
     private static final String PREFIX = "aireview:session:";

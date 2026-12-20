@@ -13,7 +13,7 @@ import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
- * 向量检索缓存的 Redis 实现：JSON 序列化命中切片列表，带 TTL。
+ * 缓存--后端：向量检索结果的 Redis 缓存，JSON 序列化命中切片列表，带 TTL。
  * 资料变更后按前缀 SCAN 删除该资料的全部缓存。异常一律降级，不影响问答主链路。
  */
 public class RedisVectorSearchCache implements VectorSearchCache {

@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 实例设置接口（对齐 memos 的 InstanceService 设置部分）。
+ * 管理后台--后端：实例设置接口（对齐 memos 的 InstanceService 设置部分）。
  *
  * <p>除通用 KV 接口外，提供 GENERAL / ACCESS 两个类型安全的便捷接口，
  * 供管理后台直接读写布尔开关与访问模式，避免前端手拼 JSON。

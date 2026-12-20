@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 /**
  * 消息--后端：每个实例使用独立消费者组，Kafka 将事件广播到各实例；
  * 消息正文已在数据库持久化，客户端重连后回源恢复。
+ * 消息队列--后端：消费 Kafka 事件并投递给当前实例的 SSE 连接。
  */
 @Service
 public class KafkaImMessageListener {

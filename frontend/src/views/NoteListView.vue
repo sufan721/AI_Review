@@ -86,6 +86,7 @@ async function changeScope(next: Scope): Promise<void> {
 }
 
 // 笔记搜索--前端：按关键词查询笔记列表。
+// 数据搜索--前端：提交全文搜索关键词并展示结果。
 async function submitSearch(): Promise<void> {
   const keyword = searchInput.value.trim()
   error.value = ''

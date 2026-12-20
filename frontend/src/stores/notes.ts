@@ -6,6 +6,7 @@ import type { Note, NotePayload, NoteQuery, NoteSummary } from '../types/note'
 /** 列表默认只看未归档笔记，与需求中「归档即移出主列表」一致。 */
 export const DEFAULT_QUERY: NoteQuery = { isArchived: false, page: 1, size: 20 }
 
+// 缓存--前端：在 Pinia 内存状态中保留笔记列表、查询条件和当前笔记。
 export const useNotesStore = defineStore('notes', () => {
   const list = ref<NoteSummary[]>([])
   const total = ref(0)
