@@ -111,7 +111,9 @@ public class NoteServiceImpl implements NoteService {
         return PageResult.of(records, result.total(), pageNo, size);
     }
 
+    // 项目搭建与数据持久化--12、全文检索--1：创建笔记时提交数据库后再同步搜索索引。
     @Override
+    @Transactional
     public NoteVO create(NoteCreateRequest request) {
         Note note = new Note();
         note.setUserId(UserContext.require());
@@ -128,9 +130,9 @@ public class NoteServiceImpl implements NoteService {
             noteMapper.bumpSearchVersion(note.getId(), bumped);
             note.setSearchVersion(bumped);
         }
-        // 笔记不自动进 Milvus（保持 PENDING），但立即同步到全文搜索副本
+        // 笔记不自动进 Milvus（保持 PENDING）；事务提交后同步全文搜索副本。
         Note fresh = noteMapper.selectById(note.getId());
-        noteSearchService.upsert(fresh);
+        transactionSync.afterCommit(() -> noteSearchService.upsert(fresh));
         return toVO(fresh);
     }
 
