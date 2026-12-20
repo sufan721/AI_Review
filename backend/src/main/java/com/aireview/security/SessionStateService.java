@@ -67,9 +67,13 @@ public class SessionStateService {
                 if (again != null) {
                     return again;
                 }
+                String generation = cache.generation(userId);
+                if (generation == null) {
+                    return loadFromDb(userId);
+                }
                 SessionState fresh = loadFromDb(userId);
-                cache.put(userId, fresh, ttlFor(fresh));
-                return fresh;
+                return cache.putIfCurrent(userId, generation, fresh, ttlFor(fresh))
+                    ? fresh : loadFromDb(userId);
             } finally {
                 cache.releaseLock(userId);
             }
@@ -96,7 +100,7 @@ public class SessionStateService {
     }
 
     /**
-     * 事务提交后再失效，避免「先清缓存 → 事务未提交 → 并发请求把旧值回填」的竞态。
+     * 事务提交后失效，并阻止此前开始的读取回填旧值。
      * 无事务上下文时立即失效。
      */
     public void invalidateAfterCommit(Long userId) {

@@ -1,6 +1,7 @@
 package com.aireview.security;
 
 import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** 内存会话缓存：单机/测试用，惰性过期。语义与 Redis 实现一致。 */
@@ -12,6 +13,7 @@ public class InMemorySessionCache implements SessionCache {
     }
 
     private final ConcurrentHashMap<Long, Entry> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, String> generations = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Long> locks = new ConcurrentHashMap<>();
 
     @Override
@@ -28,18 +30,29 @@ public class InMemorySessionCache implements SessionCache {
     }
 
     @Override
-    public void put(Long userId, SessionState state, long ttlSeconds) {
-        cache.put(userId, new Entry(state, System.currentTimeMillis() + Duration.ofSeconds(ttlSeconds).toMillis()));
+    public synchronized String generation(Long userId) {
+        return generations.computeIfAbsent(userId, ignored -> UUID.randomUUID().toString());
     }
 
     @Override
-    public void invalidate(Long userId) {
+    public synchronized boolean putIfCurrent(Long userId, String generation, SessionState state, long ttlSeconds) {
+        if (generation == null || !generation.equals(generations.get(userId))) {
+            return false;
+        }
+        cache.put(userId, new Entry(state, System.currentTimeMillis() + Duration.ofSeconds(ttlSeconds).toMillis()));
+        return true;
+    }
+
+    @Override
+    public synchronized void invalidate(Long userId) {
+        generations.put(userId, UUID.randomUUID().toString());
         cache.remove(userId);
     }
 
     /** 清空全部会话缓存。仅供集成测试在用例间隔离状态，生产走 Redis 实现不使用。 */
-    public void clear() {
+    public synchronized void clear() {
         cache.clear();
+        generations.clear();
         locks.clear();
     }
 
