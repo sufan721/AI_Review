@@ -154,9 +154,8 @@ public class DirectMessageServiceImpl implements DirectMessageService {
         }
         if (!result.isEmpty()) {
             Long latestId = result.get(result.size() - 1).id();
-            if (membership.getLastReadMessageId() == null || membership.getLastReadMessageId() < latestId) {
-                membership.setLastReadMessageId(latestId);
-                memberMapper.updateById(membership);
+            if ((membership.getLastReadMessageId() == null || membership.getLastReadMessageId() < latestId)
+                && memberMapper.advanceRead(membership.getId(), latestId) > 0) {
                 transactionSync.afterCommit(() -> cache.evictConversations(userId));
             }
         }

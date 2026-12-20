@@ -34,7 +34,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -103,14 +102,13 @@ class DirectMessageServiceImplTest {
     @Test
     void messagesMarksConversationRead() {
         when(memberMapper.selectOne(any())).thenReturn(member(1L, 1L, 0L));
+        when(memberMapper.advanceRead(1L, 2L)).thenReturn(1);
         when(messageMapper.selectList(any())).thenReturn(List.of(
             message(1L, 1L, 2L, "你好"), message(2L, 1L, 2L, "在吗")));
 
         service.messages(1L);
 
-        ArgumentCaptor<ConversationMember> captor = ArgumentCaptor.forClass(ConversationMember.class);
-        verify(memberMapper).updateById(captor.capture());
-        assertThat(captor.getValue().getLastReadMessageId()).isEqualTo(2L);
+        verify(memberMapper).advanceRead(1L, 2L);
     }
 
     @Test
@@ -218,6 +216,7 @@ class DirectMessageServiceImplTest {
         when(userMapper.selectById(2L)).thenReturn(user(2L, "bob"));
         when(conversationMapper.selectOne(any())).thenReturn(conversation(5L, "1_2"));
         when(memberMapper.selectOne(any())).thenReturn(member(1L, 1L, 0L));
+        when(memberMapper.advanceRead(1L, 2L)).thenReturn(1);
         when(messageMapper.selectList(any())).thenReturn(List.of(message(2L, 1L, 2L, "hi")));
 
         service.create(2L);
