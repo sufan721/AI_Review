@@ -115,6 +115,7 @@ function openStream(
   let attempts = 0
 
   function armWatchdog(current: AbortController): void {
+    // 实时聊天与 WebSocket--4：长时间无 SSE 数据时主动断开并重连。
     if (watchdog !== null) clearTimeout(watchdog)
     watchdog = setTimeout(() => current.abort(), 75000)
   }
@@ -173,7 +174,7 @@ function openStream(
       }
       if (!closed) {
         onStatus('reconnecting')
-        // 实时聊天与 WebSocket--2：SSE 断线采用指数退避，当前没有心跳探测。
+        // 实时聊天与 WebSocket--2：SSE 断线采用有上限的指数退避。
         const delay = Math.min(1000 * 2 ** Math.min(attempts, 5), 30000)
         attempts += 1
         retryTimer = setTimeout(() => {
