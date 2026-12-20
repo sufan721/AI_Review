@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -25,6 +26,7 @@ import com.aireview.mapper.ConversationMessageMapper;
 import com.aireview.mapper.UserMapper;
 import com.aireview.service.ImRedisCache;
 import com.aireview.service.MessageStreamService;
+import com.aireview.util.TransactionSynchronizationExecutor;
 import com.aireview.util.UserContext;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -33,8 +35,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 class DirectMessageServiceImplTest {
@@ -51,13 +56,17 @@ class DirectMessageServiceImplTest {
     void setUp() {
         UserContext.set(1L);
         service = new DirectMessageServiceImpl(conversationMapper, memberMapper, messageMapper,
-            userMapper, messageStreamService, cache);
+            userMapper, messageStreamService, cache, new TransactionSynchronizationExecutor());
         lenient().when(cache.getConversations(anyLong())).thenReturn(null);
         lenient().when(cache.getMessages(anyLong())).thenReturn(null);
     }
 
     @AfterEach
     void tearDown() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        TransactionSynchronizationManager.setActualTransactionActive(false);
         UserContext.clear();
     }
 
@@ -159,7 +168,7 @@ class DirectMessageServiceImplTest {
     }
 
     @Test
-    void sendUpdatesCacheAndEvictsConversationLists() {
+    void sendEvictsMessagesAndConversationLists() {
         when(memberMapper.selectOne(any())).thenReturn(member(1L, 1L, 0L));
         when(messageMapper.selectById(any())).thenReturn(message(10L, 1L, 1L, "你好"));
         when(memberMapper.selectList(any())).thenReturn(List.of(
@@ -167,8 +176,69 @@ class DirectMessageServiceImplTest {
 
         service.send(1L, "你好");
 
-        verify(cache).appendMessage(eq(1L), any());
+        verify(cache).evictMessages(1L);
         verify(cache).evictConversations(2L, 1L);
+    }
+
+    @Test
+    void sendInvalidatesCachesBeforeNotifyingAfterCommit() {
+        beginTransaction();
+        prepareSend();
+
+        service.send(1L, "你好");
+
+        verify(cache, never()).evictMessages(1L);
+        verify(cache, never()).evictConversations(any(Long[].class));
+        verifyNoInteractions(messageStreamService);
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        InOrder order = inOrder(cache, messageStreamService);
+        order.verify(cache).evictMessages(1L);
+        order.verify(cache).evictConversations(2L, 1L);
+        order.verify(messageStreamService).publishToUser(eq(2L), any());
+    }
+
+    @Test
+    void sendDoesNotPublishOrInvalidateOnRollback() {
+        beginTransaction();
+        prepareSend();
+
+        service.send(1L, "你好");
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+        verify(cache, never()).evictMessages(1L);
+        verify(cache, never()).evictConversations(any(Long[].class));
+        verifyNoInteractions(messageStreamService);
+    }
+
+    @Test
+    void creationAndReadInvalidateConversationCacheAfterCommit() {
+        beginTransaction();
+        when(userMapper.selectById(2L)).thenReturn(user(2L, "bob"));
+        when(conversationMapper.selectOne(any())).thenReturn(conversation(5L, "1_2"));
+        when(memberMapper.selectOne(any())).thenReturn(member(1L, 1L, 0L));
+        when(messageMapper.selectList(any())).thenReturn(List.of(message(2L, 1L, 2L, "hi")));
+
+        service.create(2L);
+        service.messages(1L);
+
+        verify(cache, never()).evictConversations(any(Long[].class));
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(cache).evictConversations(1L, 2L);
+        verify(cache).evictConversations(1L);
+    }
+
+    private static void beginTransaction() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.initSynchronization();
+    }
+
+    private void prepareSend() {
+        when(memberMapper.selectOne(any())).thenReturn(member(1L, 1L, 0L));
+        when(messageMapper.selectById(any())).thenReturn(message(10L, 1L, 1L, "你好"));
+        when(memberMapper.selectList(any())).thenReturn(List.of(
+            member(1L, 1L, 0L), member(1L, 2L, 0L)));
     }
 
     private static User user(Long id, String username) {

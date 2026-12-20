@@ -17,6 +17,7 @@ import com.aireview.mapper.UserMapper;
 import com.aireview.service.DirectMessageService;
 import com.aireview.service.ImRedisCache;
 import com.aireview.service.MessageStreamService;
+import com.aireview.util.TransactionSynchronizationExecutor;
 import com.aireview.util.UserContext;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import java.util.ArrayList;
@@ -40,16 +41,19 @@ public class DirectMessageServiceImpl implements DirectMessageService {
     private final UserMapper userMapper;
     private final MessageStreamService messageStreamService;
     private final ImRedisCache cache;
+    private final TransactionSynchronizationExecutor transactionSync;
 
     public DirectMessageServiceImpl(ConversationMapper conversationMapper,
         ConversationMemberMapper memberMapper, ConversationMessageMapper messageMapper,
-        UserMapper userMapper, MessageStreamService messageStreamService, ImRedisCache cache) {
+        UserMapper userMapper, MessageStreamService messageStreamService, ImRedisCache cache,
+        TransactionSynchronizationExecutor transactionSync) {
         this.conversationMapper = conversationMapper;
         this.memberMapper = memberMapper;
         this.messageMapper = messageMapper;
         this.userMapper = userMapper;
         this.messageStreamService = messageStreamService;
         this.cache = cache;
+        this.transactionSync = transactionSync;
     }
 
     @Override
@@ -129,7 +133,7 @@ public class DirectMessageServiceImpl implements DirectMessageService {
         }
         ConversationVO vo = new ConversationVO(conversation.getId(), toBrief(peer), "", 0,
             conversation.getUpdatedAt());
-        cache.evictConversations(userId, peerId);
+        transactionSync.afterCommit(() -> cache.evictConversations(userId, peerId));
         return vo;
     }
 
@@ -152,7 +156,7 @@ public class DirectMessageServiceImpl implements DirectMessageService {
             if (membership.getLastReadMessageId() == null || membership.getLastReadMessageId() < latestId) {
                 membership.setLastReadMessageId(latestId);
                 memberMapper.updateById(membership);
-                cache.evictConversations(userId);
+                transactionSync.afterCommit(() -> cache.evictConversations(userId));
             }
         }
         return result;
@@ -179,14 +183,16 @@ public class DirectMessageServiceImpl implements DirectMessageService {
             .filter(id -> !id.equals(userId))
             .toList();
         MessageVO vo = toMessageVO(message);
-        for (Long recipientId : recipientIds) {
-            messageStreamService.publishToUser(recipientId,
-                new MessageEvent("new_message", conversationId, vo));
-        }
-        cache.appendMessage(conversationId, vo);
         List<Long> affectedUsers = new ArrayList<>(recipientIds);
         affectedUsers.add(userId);
-        cache.evictConversations(affectedUsers.toArray(Long[]::new));
+        transactionSync.afterCommit(() -> {
+            cache.evictMessages(conversationId);
+            cache.evictConversations(affectedUsers.toArray(Long[]::new));
+            for (Long recipientId : recipientIds) {
+                messageStreamService.publishToUser(recipientId,
+                    new MessageEvent("new_message", conversationId, vo));
+            }
+        });
         return vo;
     }
 
