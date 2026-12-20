@@ -2,7 +2,9 @@ package com.aireview.controller;
 
 import com.aireview.service.MessageStreamService;
 import com.aireview.util.UserContext;
+import java.io.IOException;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,8 +21,14 @@ public class MessageStreamController {
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream() {
+    public ResponseEntity<SseEmitter> stream() throws IOException {
         Long userId = UserContext.require();
-        return messageStreamService.subscribe(userId);
+        SseEmitter emitter = messageStreamService.subscribe(userId);
+        emitter.send(SseEmitter.event().comment("connected"));
+        return ResponseEntity.ok()
+            .contentType(MediaType.TEXT_EVENT_STREAM)
+            .header("X-Accel-Buffering", "no")
+            .header("Cache-Control", "no-cache")
+            .body(emitter);
     }
 }

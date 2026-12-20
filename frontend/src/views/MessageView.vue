@@ -231,6 +231,9 @@ function formatTime(value: string): string {
     </div>
 
     <p v-if="error !== ''" class="form-error">{{ error }}</p>
+    <p v-if="store.streamStatus === 'reconnecting'" class="form-error" role="status">
+      实时消息连接中断，正在重试；期间可重新打开会话查看消息。
+    </p>
 
     <div class="chat-layout">
       <!-- 左侧会话列表 -->

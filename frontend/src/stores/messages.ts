@@ -11,6 +11,7 @@ export const useMessagesStore = defineStore('messages', () => {
   const messages = ref<Message[]>([])
   const loading = ref(false)
   const sending = ref(false)
+  const streamStatus = ref<'idle' | 'connecting' | 'connected' | 'reconnecting'>('idle')
   let closeStream: (() => void) | null = null
 
   const activeConversation = computed(() => conversations.value.find((c) => c.id === activeId.value) ?? null)
@@ -74,12 +75,14 @@ export const useMessagesStore = defineStore('messages', () => {
 
   function connect(): void {
     if (closeStream !== null) return
-    closeStream = openStream(handleEvent)
+    streamStatus.value = 'connecting'
+    closeStream = openStream(handleEvent, (status) => { streamStatus.value = status })
   }
 
   function disconnect(): void {
     closeStream?.()
     closeStream = null
+    streamStatus.value = 'idle'
   }
 
   return {
@@ -88,6 +91,7 @@ export const useMessagesStore = defineStore('messages', () => {
     messages,
     loading,
     sending,
+    streamStatus,
     activeConversation,
     totalUnread,
     fetchConversations,
@@ -100,20 +104,33 @@ export const useMessagesStore = defineStore('messages', () => {
 })
 
 /** 基于 fetch 的 SSE 客户端（可带 Authorization 头），返回关闭函数。 */
-function openStream(onEvent: (event: MessageEvent) => void): () => void {
+function openStream(
+  onEvent: (event: MessageEvent) => void,
+  onStatus: (status: 'connected' | 'reconnecting') => void,
+): () => void {
   let closed = false
   let controller: AbortController | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let attempts = 0
 
   async function run(): Promise<void> {
-    const token = getToken()
-    if (token === null) return
-    controller = new AbortController()
+    let connectedAt: number | null = null
     try {
+      const token = getToken()
+      if (token === null) throw new Error('missing access token')
+      controller = new AbortController()
       const response = await fetch('/api/messages/stream', {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
       })
-      if (!response.ok || response.body === null) throw new Error('stream failed')
+      const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+      if (!response.ok || response.body === null || contentType !== 'text/event-stream') {
+        await response.body?.cancel()
+        throw new Error('invalid event stream response')
+      }
+      if (closed) return
+      connectedAt = Date.now()
+      onStatus('connected')
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -138,9 +155,18 @@ function openStream(onEvent: (event: MessageEvent) => void): () => void {
         }
       }
     } catch {
-      // 连接中断，稍后重连
+      // 连接状态在页面提示，稍后重连。
     } finally {
-      if (!closed) setTimeout(() => void run(), 3000)
+      if (!closed) {
+        if (connectedAt !== null && Date.now() - connectedAt >= 10000) attempts = 0
+        onStatus('reconnecting')
+        const delay = Math.min(1000 * 2 ** Math.min(attempts, 5), 30000)
+        attempts += 1
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          void run()
+        }, delay)
+      }
     }
   }
 
@@ -148,6 +174,7 @@ function openStream(onEvent: (event: MessageEvent) => void): () => void {
 
   return () => {
     closed = true
+    if (retryTimer !== null) clearTimeout(retryTimer)
     controller?.abort()
   }
 }
