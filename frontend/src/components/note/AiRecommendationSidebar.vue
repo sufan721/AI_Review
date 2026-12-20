@@ -211,7 +211,7 @@ function closeSuggestion(): void {
   activeSuggestion.value = null
 }
 
-// 只有编辑器确认插入成功后才记录行为并刷新偏好。
+// 数据大屏与实时推荐--2：只有编辑器确认插入成功后才记录行为并刷新偏好。
 function insertSuggestion(suggestion: NoteAiSuggestion): boolean {
   let inserted = false
   emit('insert-suggestion', suggestion, (result) => { inserted = result })
