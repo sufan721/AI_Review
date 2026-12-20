@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- 日志技术--2：Logback 配置；日志技术--3：通过 traceId 关联日志 -->
+    <!-- Logback 配置：通过 traceId 关联日志；检索标签见 LogQueryService -->
     <!-- 日志格式：时间、级别、线程、logger、traceId、消息 -->
     <property name="LOG_PATTERN"
         value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [traceId=%X{traceId}] %logger{36} - %msg%n"/>

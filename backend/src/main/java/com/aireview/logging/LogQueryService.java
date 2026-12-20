@@ -42,6 +42,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
+ * 日志技术--2：应用日志使用 {@code logback-spring.xml} 配置 Logback 文件输出。
  * 应用日志查询：直接读取 Logback 文件（默认 {@code logs/aireview.log}），不做数据库存储。
  *
  * <ul>
