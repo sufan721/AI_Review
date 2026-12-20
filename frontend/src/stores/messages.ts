@@ -141,6 +141,7 @@ export const useMessagesStore = defineStore('messages', () => {
   }
 })
 
+/** 消息队列--前端：通过 SSE 接收后端经 Kafka 广播的事件，浏览器不直连 Kafka。 */
 /** 基于 fetch 的 SSE 客户端（可带 Authorization 头），返回关闭函数。 */
 function openStream(
   onEvent: (event: MessageEvent) => void,
