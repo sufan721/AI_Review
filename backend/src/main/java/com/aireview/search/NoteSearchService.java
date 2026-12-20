@@ -2,9 +2,11 @@ package com.aireview.search;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.Result;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.TextQueryType;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
+import co.elastic.clients.elasticsearch.core.UpdateResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.json.JsonData;
 import com.aireview.entity.Note;
@@ -85,14 +87,18 @@ public class NoteSearchService {
 
     private void upsert(NoteSearchDoc doc) {
         try {
-            client.update(u -> u.index(properties.indexName()).id(String.valueOf(doc.noteId()))
-                .script(s -> s.inline(i -> i.lang("painless")
-                    .source("if (ctx._source == null || params.doc.searchVersion > ctx._source.searchVersion) { ctx._source = params.doc; } else { ctx.op = 'noop'; }")
-                    .params("doc", JsonData.of(doc))))
-                .upsert(doc), NoteSearchDoc.class);
+            writeVersioned(doc);
         } catch (IOException | RuntimeException e) {
             log.warn("Elasticsearch 笔记同步失败 noteId={}, operation={}", doc.noteId(), doc.deleted() ? "delete" : "upsert", e);
         }
+    }
+
+    private UpdateResponse<NoteSearchDoc> writeVersioned(NoteSearchDoc doc) throws IOException {
+        return client.update(u -> u.index(properties.indexName()).id(String.valueOf(doc.noteId()))
+            .script(s -> s.inline(i -> i.lang("painless")
+                .source("if (ctx._source == null || params.doc.searchVersion > ctx._source.searchVersion) { ctx._source = params.doc; } else { ctx.op = 'noop'; }")
+                .params("doc", JsonData.of(doc))))
+            .upsert(doc), NoteSearchDoc.class);
     }
 
     /**
@@ -107,7 +113,7 @@ public class NoteSearchService {
             client.index(i -> i.index(properties.indexName()).id(String.valueOf(doc.noteId()))
                 .document(doc));
         } catch (IOException | RuntimeException e) {
-            log.warn("Elasticsearch 笔记重建写入失败 noteId={}", doc.noteId(), e);
+            throw new IllegalStateException("Elasticsearch 笔记重建写入失败 noteId=" + doc.noteId(), e);
         }
     }
 
@@ -252,8 +258,15 @@ public class NoteSearchService {
             SearchResponse<NoteSearchDoc> response = client.search(s -> s.index(properties.indexName())
                 .size(SCAN_SIZE)
                 .query(q -> q.matchAll(m -> m))
+                .trackTotalHits(t -> t.enabled(true))
                 .source(src -> src.filter(f -> f.includes(List.of("noteId", "searchVersion", "deleted")))),
                 NoteSearchDoc.class);
+            if (response.timedOut() || response.shards().failed().intValue() > 0) {
+                throw new IllegalStateException("全文搜索孤儿对账超时或分片查询失败");
+            }
+            if (response.hits().total() == null || response.hits().total().value() > SCAN_SIZE) {
+                throw new IllegalStateException("全文搜索孤儿对账超出扫描上限或无法确定总数");
+            }
             List<Hit<NoteSearchDoc>> hits = response.hits().hits();
             if (hits.isEmpty()) return 0;
             Set<Long> existing = existingIds(hits);
@@ -264,11 +277,15 @@ public class NoteSearchService {
                 if (existing.contains(noteId)) continue;
                 Long ledger = tombstoneMapper.findVersion(noteId);
                 long version = ledger != null ? ledger : doc.searchVersion() + 1;
-                delete(noteId, version);
+                UpdateResponse<NoteSearchDoc> update = writeVersioned(
+                    new NoteSearchDoc(noteId, 0, "", "", false, false, version, true, null));
+                if (update.result() == Result.NoOp) {
+                    throw new IllegalStateException("孤儿删除标记未生效 noteId=" + noteId);
+                }
                 orphaned++;
             }
         } catch (IOException | RuntimeException e) {
-            log.warn("孤儿对账失败", e);
+            throw new IllegalStateException("全文搜索孤儿对账失败", e);
         }
         return orphaned;
     }
