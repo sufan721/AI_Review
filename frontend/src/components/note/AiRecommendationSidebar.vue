@@ -21,7 +21,7 @@ const props = defineProps<{
 
 // 组件事件：把建议插入正文
 const emit = defineEmits<{
-  (e: 'insert-suggestion', suggestion: NoteAiSuggestion): void
+  (e: 'insert-suggestion', suggestion: NoteAiSuggestion, complete: (inserted: boolean) => void): void
 }>()
 
 // 常量：AI 请求防抖毫秒数
@@ -211,20 +211,21 @@ function closeSuggestion(): void {
   activeSuggestion.value = null
 }
 
-// 插入建议：先插入正文，再上报 INSERTED 并刷新偏好
-async function insertSuggestion(suggestion: NoteAiSuggestion): Promise<void> {
-  // 先把建议插入正文，再等待行为上报完成，避免“偏好汇总”查询早于 INSERTED 写入。
-  emit('insert-suggestion', suggestion)
-  await trackFeedback('INSERTED', suggestion)
-  await loadPreferences()
+// 只有编辑器确认插入成功后才记录行为并刷新偏好。
+function insertSuggestion(suggestion: NoteAiSuggestion): boolean {
+  let inserted = false
+  emit('insert-suggestion', suggestion, (result) => { inserted = result })
+  if (inserted) {
+    void trackFeedback('INSERTED', suggestion).then(loadPreferences)
+  }
+  return inserted
 }
 
 // 插入当前展开的建议
 function insertActiveSuggestion(): void {
   // 没有展开项则返回
   if (activeSuggestion.value === null) return
-  void insertSuggestion(activeSuggestion.value)
-  closeSuggestion()
+  if (insertSuggestion(activeSuggestion.value)) closeSuggestion()
 }
 
 // 键盘监听：Esc 关闭弹窗

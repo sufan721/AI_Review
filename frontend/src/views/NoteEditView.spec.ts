@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   replace: vi.fn(),
   push: vi.fn(),
+  insertResult: vi.fn(),
 }))
 
 vi.mock('../stores/notes', () => ({ useNotesStore: () => mocks }))
@@ -16,7 +17,20 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
 }))
 vi.mock('../components/markdown/MarkdownRenderer.vue', () => ({ default: { render: () => null } }))
-vi.mock('../components/note/AiRecommendationSidebar.vue', () => ({ default: { render: () => null } }))
+vi.mock('../components/note/AiRecommendationSidebar.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      emits: ['insert-suggestion'],
+      setup(_props, { emit }) {
+        return () => h('button', {
+          class: 'test-insert',
+          onClick: () => emit('insert-suggestion', { text: '新增内容', section: null }, mocks.insertResult),
+        })
+      },
+    }),
+  }
+})
 
 import NoteEditView from './NoteEditView.vue'
 
@@ -139,5 +153,28 @@ describe('note editor request safety', () => {
     editor.save()
     expect(mocks.save).not.toHaveBeenCalled()
     editor.unmount()
+  })
+
+  it('only confirms a recommendation when it was actually inserted', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const editor = mount('1')
+    await flush()
+    const textarea = editor.root.querySelector<HTMLTextAreaElement>('textarea')!
+    textarea.value = '```js\nunfinished'
+    textarea.dispatchEvent(new Event('input'))
+    await flush()
+    editor.root.querySelector<HTMLButtonElement>('.test-insert')!.click()
+    expect(alert).toHaveBeenCalledOnce()
+    expect(mocks.insertResult).toHaveBeenLastCalledWith(false)
+    expect(textarea.value).toBe('```js\nunfinished')
+    textarea.value = '正文'
+    textarea.dispatchEvent(new Event('input'))
+    await flush()
+    editor.root.querySelector<HTMLButtonElement>('.test-insert')!.click()
+    expect(mocks.insertResult).toHaveBeenLastCalledWith(true)
+    await flush()
+    expect(textarea.value).toContain('新增内容')
+    editor.unmount()
+    alert.mockRestore()
   })
 })

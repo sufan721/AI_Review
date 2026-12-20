@@ -153,19 +153,24 @@ function scrollPreviewToKeyword(needle: string): void {
   }
 }
 
-function insertSuggestion(suggestion: NoteAiSuggestion): void {
+function insertSuggestion(suggestion: NoteAiSuggestion, complete: (inserted: boolean) => void): void {
   const text = suggestion.text.trim()
-  if (text === '') return
+  if (text === '') {
+    complete(false)
+    return
+  }
   const base = content.value
   const section = suggestion.section?.trim() ?? ''
   const sectionResult = section === '' ? null : insertParagraphIntoSection(base, section, text)
   if (sectionResult === null && hasUnclosedCodeFence(base)) {
     window.alert('当前笔记里有未闭合的代码块，推荐内容无法安全插入。请先在代码块末尾补上结束标记 ```，或者在代码块前面的小节添加。')
+    complete(false)
     return
   }
   const result = sectionResult ?? appendParagraph(base, text)
   content.value = result.content
   saved.value = false
+  complete(true)
   const cursor = result.cursor
   void nextTick(() => {
     const editor = editorRef.value
