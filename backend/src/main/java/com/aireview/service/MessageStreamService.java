@@ -71,7 +71,7 @@ public class MessageStreamService {
         return emitter;
     }
 
-    // 实时聊天与 WebSocket--3：SSE 定期发送心跳注释并移除断开的连接；这不是 WebSocket。
+    // 实时聊天与 WebSocket--2：SSE 定期发送心跳注释并移除断开的连接；这不是 WebSocket。
     void sendHeartbeats() {
         emitters.forEach((userId, set) -> {
             for (SseEmitter emitter : new ArrayList<>(set)) {

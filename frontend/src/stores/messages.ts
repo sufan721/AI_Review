@@ -153,7 +153,7 @@ function openStream(
   let attempts = 0
 
   function armWatchdog(current: AbortController): void {
-    // 实时聊天与 WebSocket--4：长时间无 SSE 数据时主动断开并重连。
+    // 实时聊天与 WebSocket--2：长时间无 SSE 数据时主动断开并重连；当前不是 WebSocket。
     if (watchdog !== null) clearTimeout(watchdog)
     watchdog = setTimeout(() => current.abort(), 75000)
   }
